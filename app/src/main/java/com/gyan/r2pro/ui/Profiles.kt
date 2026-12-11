@@ -287,7 +287,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
                 SocialToggleRow(
                     "Ask who is watching on launch",
                     state.profilePickerOnLaunch
-                ) { state.setProfilePickerOnLaunch(it) }
+                ) { state.updateProfilePickerOnLaunch(it) }
                 Spacer(Modifier.height(22.dp))
             }
         }

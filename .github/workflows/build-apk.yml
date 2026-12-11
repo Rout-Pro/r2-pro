@@ -23,11 +23,24 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      # Stage 7: debug APK + R8 release APKs (arm64-v8a / x86_64 splits)
+      # + release AAB for Play. Release is debug-signed until a real upload
+      # keystore is configured via CI secrets (see docs/DEPLOYMENT.md).
+      - name: Build debug APK, release APKs and release AAB
+        run: gradle assembleDebug assembleRelease bundleRelease --stacktrace
 
-      - name: Upload APK
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: R2Pro-v1.1.0-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: R2Pro-v1.2.0-apk
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/*.apk
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: R2Pro-v1.2.0-aab
+          if-no-files-found: error
+          path: app/build/outputs/bundle/release/*.aab

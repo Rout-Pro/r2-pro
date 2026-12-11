@@ -52,9 +52,10 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -269,6 +270,35 @@ fun DetailsScreen(
                     )
                 }
 
+                Spacer(Modifier.height(10.dp))
+                // Stage 10 feedback: Like / Not Interested tune recommendations.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = if (state.isLiked(currentItem.id)) "Liked" else "Like",
+                        icon = Icons.Filled.ThumbUp,
+                        filled = state.isLiked(currentItem.id),
+                        onClick = { state.toggleLike(currentItem.id) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = if (state.isNotInterested(currentItem.id)) {
+                            "Hidden"
+                        } else {
+                            "Not Interested"
+                        },
+                        icon = Icons.Filled.ThumbDown,
+                        filled = state.isNotInterested(currentItem.id),
+                        onClick = { state.toggleNotInterested(currentItem.id) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (state.isNotInterested(currentItem.id)) {
+                    Spacer(Modifier.height(8.dp))
+                    MetaText(
+                        "This title is excluded from your recommendations.",
+                        color = R2.TextMuted, size = 12
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 GlassButton(
                     text = if (reportSent) "Report Sent" else "Report Content",

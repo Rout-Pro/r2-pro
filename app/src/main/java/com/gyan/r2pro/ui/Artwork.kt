@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -239,7 +241,8 @@ fun TitleArtwork(
 
         // Remote metadata artwork (TMDB/AniList) overlays procedural art.
         val remoteUrl = if (preferBackdrop) item.backdropUrl ?: item.posterUrl else item.posterUrl
-        if (!remoteUrl.isNullOrBlank()) {
+        // Data saver: never download remote artwork; procedural art only.
+        if (!remoteUrl.isNullOrBlank() && !LocalDataSaver.current) {
             RemotePosterImage(remoteUrl, item.title)
         }
 
@@ -286,6 +289,10 @@ fun PosterCard(
     Column(
         modifier = modifier
             .width(width.dp)
+            .semantics {
+                contentDescription = "${item.title}, ${item.type.label}, " +
+                    "rated ${item.rating}, ${item.year}, age ${item.ageRating}"
+            }
             .pressScale(interaction)
             .combinedClickable(
                 interactionSource = interaction,

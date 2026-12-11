@@ -655,7 +655,7 @@ fun ProfileScreen(
                         ) { chosen ->
                             val code = chosen.substringAfterLast("(")
                                 .substringBefore(")")
-                            state.setRegion(code)
+                            state.updateRegion(code)
                         }
                         SettingDivider()
                         SettingChoiceRow(
@@ -672,13 +672,13 @@ fun ProfileScreen(
                             title = stringResource(R.string.settings_subtitle_size),
                             value = state.subtitleSize,
                             options = listOf("Small", "Medium", "Large")
-                        ) { state.setSubtitleSize(it) }
+                        ) { state.updateSubtitleSize(it) }
                         SettingDivider()
                         SettingToggleRow(
                             icon = Icons.Filled.Subtitles,
                             title = stringResource(R.string.settings_subtitle_bg),
                             checked = state.subtitleBackground
-                        ) { state.setSubtitleBackground(it) }
+                        ) { state.updateSubtitleBackground(it) }
                         SettingDivider()
                         SettingChoiceRow(
                             icon = Icons.Filled.Download,
@@ -689,7 +689,7 @@ fun ProfileScreen(
                             qualityNotice = if (
                                 EntitlementManager.canUseQuality(state, chosen)
                             ) {
-                                state.setDownloadQuality(chosen)
+                                state.updateDownloadQuality(chosen)
                                 null
                             } else {
                                 EntitlementManager.qualityGateMessage(state, chosen)
@@ -700,25 +700,25 @@ fun ProfileScreen(
                             icon = Icons.Filled.Download,
                             title = stringResource(R.string.settings_wifi_only),
                             checked = state.wifiOnlyDownloads
-                        ) { state.setWifiOnlyDownloads(it) }
+                        ) { state.updateWifiOnlyDownloads(it) }
                         SettingDivider()
                         SettingToggleRow(
                             icon = Icons.Filled.HighQuality,
                             title = stringResource(R.string.settings_data_saver),
                             checked = state.dataSaver
-                        ) { state.setDataSaver(it) }
+                        ) { state.updateDataSaver(it) }
                         SettingDivider()
                         SettingToggleRow(
                             icon = Icons.Filled.AutoAwesome,
                             title = stringResource(R.string.settings_reduced_motion),
                             checked = state.reducedMotion
-                        ) { state.setReducedMotion(it) }
+                        ) { state.updateReducedMotion(it) }
                         SettingDivider()
                         SettingToggleRow(
                             icon = Icons.Filled.Info,
                             title = stringResource(R.string.settings_high_contrast),
                             checked = state.highContrastText
-                        ) { state.setHighContrastText(it) }
+                        ) { state.updateHighContrastText(it) }
                     }
                 }
 

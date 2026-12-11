@@ -1,5 +1,77 @@
 # R2 PRO — Release Notes
 
+## v2.0.1 (versionCode 6) — Heavy recheck pass (bug/glitch/smoothness)
+
+Full line-by-line audit of all 19 main Kotlin files after v2.0.0, at the
+owner's request ("no bug glitch, smooth hone chahiye sab ok"). No features
+removed, no fake behavior added, NOT CONFIGURED labels unchanged.
+
+**Crash / major fixes**
+- Player PiP, fullscreen orientation and system-bar hide were dead
+  (localized `ContextWrapper` meant `context as? Activity` was always
+  null); now unwrapped properly, PiP works paused with real aspect ratio.
+- Player listener captured the first episode: progress/auto-next/error
+  logs targeted the wrong episode after next-episode. Now current values.
+- Player Retry dead-ended on a spinner when no media item was set or a
+  signed URL expired; retry now re-resolves the source. Source-resolve
+  race (fast episode switch overwriting current source) fixed.
+- Continue-watching: opening and instantly closing wiped the resume
+  point; finished titles resumed 1s before the end. Both guarded;
+  progress now checkpoints every 10s.
+- Profile quality setting and Data Saver cap now actually apply in the
+  player; episode next/prev handles numbering gaps.
+- Navigation/search/filters/scroll survive tab switches and process
+  death (`rememberSaveable`); Back from a non-Home tab goes Home instead
+  of exiting; profile picker no longer lets touches fall through.
+- Voice search double-start/wedged-mic fixed (busy guard + watchdog).
+- Favorite Series rail was missing from My List (favorite series were
+  invisible); "Popular Movies" rail was least-popular-first; duplicate-id
+  LazyColumn key crash risks removed across lists.
+- Persistence: saves are coalesced/async/atomic (tmp+rename) instead of
+  full main-thread serialize+truncate-write on every tap; corrupt state
+  file is preserved and reset cleanly instead of total data loss; one
+  malformed entry no longer aborts the whole load; backup import is
+  all-or-nothing with rollback; backup export no longer leaks the
+  encrypted refresh token or parental PIN hash and requires permission.
+- Parental: launch picker PIN bypass closed (data-layer enforcement),
+  child can no longer set the first PIN or inherit admin mode, PIN
+  brute-force lockout (5 tries → 30s), PIN hashing upgraded to
+  PBKDF2-HMAC-SHA256 (legacy hashes still verify, transparent rehash).
+- Unknown/blank age rating now fails closed (18+) instead of exposing
+  unrated titles to child profiles; admin age-rating input validated.
+- NaN rating could silently kill all persistence; validated everywhere.
+- Downloads: thread races, parallel-writer file corruption, path
+  traversal via crafted ids, resume-416 loop, HTML error pages saved as
+  completed videos, Wi-Fi-only enforced during transfer.
+- Search crash on huge runtime ("under 999999999 hours"); share-code
+  deeply-nested JSON StackOverflow; negative plan expiry = premium
+  forever; metadata cache thread-safety/collisions/unbounded growth;
+  poster cache OOM/race (now bounded LRU, downsampled, https-only);
+  negative artSeed composition crash.
+- Admin: duplicate-title slug overwrite, silent corrupt defaults
+  (year/rating/popularity), regions/trailer reset on edit, episode
+  number field glitch, dead permission-gated buttons, backup import
+  two-step confirm; destructive actions across Social/Downloads/
+  Profiles now confirm; membership cancel notice was always wrong.
+
+**Smoothness**
+- `visibleTitles`/recommendations/rails/search results memoized instead
+  of re-filtering/sorting on every recomposition; LazyColumn/LazyRow
+  keys everywhere; Admin Titles/Home and Social collections are real
+  lazy lists instead of one giant item.
+- CinematicBackground fog/shimmer quantized (~6 redraws/sec instead of
+  every frame under scrolling lists); GlassCard shadow 18dp→10dp;
+  press-scale animated in draw phase; procedural poster geometry
+  remembered instead of recomputed per draw.
+- Player seek polling 250ms, drag state-churn throttled; dock spring
+  respects reduced motion; downloads screen no longer walks storage on
+  every progress tick.
+
+**Tests** — 7 regression tests added (`RecheckRegressionTest`) pinning
+the age-rating fail-closed, https-asset, huge-runtime, negative-expiry,
+nested share-code and PBKDF2/legacy-PIN fixes. Compile/device
+verification still comes from CI + real-device QA (NOT TESTED locally).
+
 ## v2.0.0 (versionCode 5) — Stages 1–16 final integration
 
 **Final QA & tests (Stage 16)**

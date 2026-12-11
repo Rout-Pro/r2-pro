@@ -1,0 +1,541 @@
+package com.gyan.r2pro.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.BackendConfig
+import com.gyan.r2pro.data.Catalog
+import com.gyan.r2pro.data.ContentType
+import com.gyan.r2pro.data.TitleItem
+
+// ---------------------------------------------------------------------------
+// MY LIST
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MyListScreen(
+    state: AppState,
+    onOpen: (TitleItem) -> Unit,
+    onPlay: (TitleItem, Int) -> Unit
+) {
+    val byId = { id: String -> Catalog.titles.firstOrNull { it.id == id } }
+    val watchlist = state.myList.mapNotNull(byId)
+    val favMovies = state.favorites.mapNotNull(byId).filter { it.type == ContentType.MOVIE }
+    val favAnime = state.favorites.mapNotNull(byId).filter { it.type == ContentType.ANIME }
+    val savedSeries = watchlist.filter { it.type == ContentType.SERIES }
+    val continueWatching = state.progress.values
+        .sortedByDescending { it.updatedAt }
+        .mapNotNull { p -> byId(p.titleId)?.let { it to p } }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Text("My List", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Everything you saved, in one glass shelf.",
+                    color = R2.TextSecondary, fontSize = 13.sp
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (watchlist.isEmpty() && favMovies.isEmpty() && favAnime.isEmpty() && continueWatching.isEmpty()) {
+            item {
+                EmptyState(
+                    "Your list is empty",
+                    "Tap \"Add to My List\" on any movie, anime or series and it will live here."
+                )
+            }
+        }
+
+        if (continueWatching.isNotEmpty()) {
+            item {
+                SectionHeader("Continue Watching")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(continueWatching, key = { it.first.id }) { (item, prog) ->
+                        ContinueCard(
+                            item = item, progress = prog,
+                            onPlay = { onPlay(item, prog.episodeNumber) },
+                            onOpen = { onOpen(item) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(26.dp))
+            }
+        }
+
+        item {
+            RemovableRail("Watchlist", watchlist, onOpen) { state.toggleMyList(it.id) }
+            RemovableRail("Favorite Movies", favMovies, onOpen) { state.toggleFavorite(it.id) }
+            RemovableRail("Favorite Anime", favAnime, onOpen) { state.toggleFavorite(it.id) }
+            RemovableRail("Saved Series", savedSeries, onOpen) { state.toggleMyList(it.id) }
+        }
+    }
+}
+
+@Composable
+private fun RemovableRail(
+    title: String,
+    items: List<TitleItem>,
+    onOpen: (TitleItem) -> Unit,
+    onRemove: (TitleItem) -> Unit
+) {
+    if (items.isEmpty()) return
+    SectionHeader(title)
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        items(items, key = { it.id }) { item ->
+            Box {
+                PosterCard(item, onClick = { onOpen(item) })
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x80000000))
+                        .border(1.dp, R2.GlassBorder, CircleShape)
+                        .clickable { onRemove(item) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Close, contentDescription = "Remove ${item.title}",
+                        tint = Color.White, modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(26.dp))
+}
+
+// ---------------------------------------------------------------------------
+// PROFILE / SETTINGS
+// ---------------------------------------------------------------------------
+
+@Composable
+fun ProfileScreen(
+    state: AppState,
+    onOpen: (TitleItem) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val historyItems = state.history.mapNotNull { h ->
+        Catalog.titles.firstOrNull { it.id == h.titleId }?.let { it to h }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Text("Profile", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(18.dp))
+
+                // Account card
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, strong = true) {
+                    Row(
+                        modifier = Modifier.padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassAvatar("Gyan", size = 64.dp)
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Gyan", color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(3.dp))
+                            MetaText("R2 PRO Member • Local profile", size = 13)
+                            Spacer(Modifier.height(3.dp))
+                            MetaText(
+                                if (BackendConfig.supabaseConfigured) "Cloud sync connected"
+                                else "Cloud account connects in Stage 3 (Supabase)",
+                                color = R2.TextMuted, size = 11
+                            )
+                        }
+                        Text(
+                            "PRO", color = R2.OnAccent, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(R2.Accent)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+            }
+        }
+
+        if (historyItems.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.History, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Watch History", color = R2.TextPrimary, fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { state.clearHistory() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Clear", color = R2.TextSecondary, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(historyItems, key = { it.first.id }) { (item, entry) ->
+                        Column(modifier = Modifier.width(132.dp)) {
+                            PosterCard(item, onClick = { onOpen(item) })
+                            Spacer(Modifier.height(4.dp))
+                            MetaText(
+                                if (entry.episodeNumber > 0) "Watched E${entry.episodeNumber}" else "Watched",
+                                color = R2.TextMuted
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(26.dp))
+            }
+        }
+
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text("Preferences", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Language,
+                            title = "Language",
+                            value = state.language,
+                            options = Catalog.languages
+                        ) { state.language = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Subtitles,
+                            title = "Subtitle Language",
+                            value = state.subtitleLanguage,
+                            options = listOf("English", "Hindi", "Japanese", "Korean", "Off")
+                        ) { state.subtitleLanguage = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingChoiceRow(
+                            icon = Icons.Filled.HighQuality,
+                            title = "Playback Quality",
+                            value = state.playbackQuality,
+                            options = listOf("Auto", "1080p", "720p", "480p", "360p")
+                        ) { state.playbackQuality = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.PlayArrow,
+                            title = "Auto-play Next Episode",
+                            checked = state.autoPlayNext
+                        ) { state.autoPlayNext = it; state.saveSettings() }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text("Notifications", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        SettingToggleRow(
+                            icon = Icons.Filled.Notifications,
+                            title = "Notifications",
+                            checked = state.notificationsOn
+                        ) { state.notificationsOn = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.Bookmark,
+                            title = "New Episode Alerts",
+                            checked = state.newEpisodeAlerts
+                        ) { state.newEpisodeAlerts = it; state.saveSettings() }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text("Privacy", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        SettingToggleRow(
+                            icon = Icons.Filled.Star,
+                            title = "Personalized Rows",
+                            checked = state.personalizedRows
+                        ) { state.personalizedRows = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.PrivacyTip,
+                            title = "Share Watch History",
+                            checked = state.shareWatchHistory
+                        ) { state.shareWatchHistory = it; state.saveSettings() }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Info, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("About R2 Pro", color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "R2 PRO — YOUR CINEMA. YOUR WORLD.",
+                            color = R2.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Version 1.0.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                                "Catalog titles in this build are original R2 PRO previews; licensed movies and " +
+                                "anime connect in the streaming stage. Account sync (Supabase) and TMDB metadata " +
+                                "are staged next — nothing here pretends to be connected before it is.",
+                            color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                GlassButton(
+                    text = "Sign Out",
+                    icon = Icons.Filled.Logout,
+                    onClick = onSignOut,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = R2.TextMuted, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    MetaText("Your library stays saved on this device.", color = R2.TextMuted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.07f))
+    )
+}
+
+@Composable
+private fun SettingToggleRow(
+    icon: ImageVector,
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(title, color = R2.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = R2.OnAccent,
+                checkedTrackColor = R2.Accent,
+                uncheckedThumbColor = R2.TextSecondary,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                uncheckedBorderColor = R2.GlassBorder
+            )
+        )
+    }
+}
+
+@Composable
+private fun SettingChoiceRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true }
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.width(14.dp))
+            Text(title, color = R2.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(value, color = R2.TextSecondary, fontSize = 14.sp)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = Color(0xF2141A24)
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            option,
+                            color = if (option == value) Color.White else R2.TextSecondary,
+                            fontWeight = if (option == value) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SIGN IN (local-only, honest)
+// ---------------------------------------------------------------------------
+
+@Composable
+fun SignInScreen(onSignIn: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                "R2 PRO", color = R2.TextPrimary, fontSize = 40.sp,
+                fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "YOUR CINEMA. YOUR WORLD.", color = R2.TextSecondary, fontSize = 12.sp,
+                fontWeight = FontWeight.Medium, letterSpacing = 3.sp
+            )
+            Spacer(Modifier.height(40.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, strong = true) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    GlassAvatar("Gyan", size = 72.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Welcome back, Gyan", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "This build uses a local profile on this device. " +
+                            "Cloud sign-in arrives with Supabase in Stage 3 — no fake account, no password needed here.",
+                        color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    GlassButton(
+                        text = "Continue as Gyan",
+                        icon = Icons.Filled.Person,
+                        filled = true,
+                        onClick = onSignIn,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}

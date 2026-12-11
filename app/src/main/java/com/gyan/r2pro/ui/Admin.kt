@@ -1,0 +1,948 @@
+package com.gyan.r2pro.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.Availability
+import com.gyan.r2pro.data.BackendConfig
+import com.gyan.r2pro.data.ContentType
+import com.gyan.r2pro.data.Episode
+import com.gyan.r2pro.data.Permission
+import com.gyan.r2pro.data.TitleItem
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Stage 6 in-app Admin Panel.
+ *
+ * Role-gated structure with real permission checks in code. Until Supabase
+ * admin_roles + RLS are configured this is a clearly labelled LOCAL preview:
+ * changes persist on-device and reflect immediately across the app. It never
+ * pretends to be server authorization.
+ */
+
+private enum class AdminTab(val label: String, val permission: Permission) {
+    OVERVIEW("Overview", Permission.VIEW_ANALYTICS),
+    TITLES("Titles", Permission.MANAGE_CONTENT),
+    GENRES("Genres", Permission.MANAGE_GENRES),
+    HOME("Home", Permission.MANAGE_HOME),
+    REPORTS("Reports", Permission.MODERATE_REPORTS),
+    ERRORS("Errors", Permission.VIEW_SYSTEM),
+    SYSTEM("System", Permission.VIEW_SYSTEM)
+}
+
+@Composable
+fun AdminScreen(
+    state: AppState,
+    onBack: () -> Unit,
+    onOpen: (TitleItem) -> Unit
+) {
+    var tab by remember { mutableStateOf(AdminTab.OVERVIEW) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
+                    Spacer(Modifier.width(12.dp))
+                    Icon(
+                        Icons.Filled.AdminPanelSettings, contentDescription = null,
+                        tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Admin Panel", color = R2.TextPrimary,
+                            fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                        )
+                        MetaText(
+                            "${state.adminRole.label} • Local preview mode",
+                            color = R2.TextMuted, size = 12
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                MetaText(
+                    "Changes save on this device and appear across Home, Explore, " +
+                        "Search and Details immediately. Server roles + RLS activate " +
+                        "when Supabase is configured (${BackendConfig.supabaseStatus}).",
+                    size = 12
+                )
+                Spacer(Modifier.height(16.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AdminTab.values().toList()) { t ->
+                        GlassChip(t.label, tab == t, { tab = t })
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+
+        item {
+            if (!state.can(tab.permission)) {
+                EmptyState(
+                    "No permission",
+                    "Role ${state.adminRole.label} cannot access ${tab.label}. " +
+                        "Switch role in Profile to preview other permission sets."
+                )
+            } else {
+                when (tab) {
+                    AdminTab.OVERVIEW -> AdminOverview(state)
+                    AdminTab.TITLES -> AdminTitles(state, onOpen)
+                    AdminTab.GENRES -> AdminGenres(state)
+                    AdminTab.HOME -> AdminHome(state)
+                    AdminTab.REPORTS -> AdminReports(state, onOpen)
+                    AdminTab.ERRORS -> AdminErrors(state)
+                    AdminTab.SYSTEM -> AdminSystem(state)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    GlassCard(modifier = modifier, cornerRadius = 20.dp) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(value, color = R2.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(3.dp))
+            MetaText(label, color = R2.TextMuted, size = 11)
+        }
+    }
+}
+
+@Composable
+private fun AdminOverview(state: AppState) {
+    val titles = state.catalogTitles
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        MetaText("Local platform stats — real numbers from this device only.", size = 12)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("Total titles", titles.size.toString(), Modifier.weight(1f))
+            StatCard("Published", titles.count { it.published }.toString(), Modifier.weight(1f))
+            StatCard("Unpublished", titles.count { !it.published }.toString(), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("Movies", titles.count { it.type == ContentType.MOVIE }.toString(), Modifier.weight(1f))
+            StatCard("Anime", titles.count { it.type == ContentType.ANIME }.toString(), Modifier.weight(1f))
+            StatCard("Series", titles.count { it.type == ContentType.SERIES }.toString(), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("Genres", state.genres.size.toString(), Modifier.weight(1f))
+            StatCard("In My List", state.myList.size.toString(), Modifier.weight(1f))
+            StatCard("History entries", state.history.size.toString(), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard(
+                "Open reports",
+                state.reports.count { !it.resolved }.toString(), Modifier.weight(1f)
+            )
+            StatCard("Playback errors", state.playbackErrors.size.toString(), Modifier.weight(1f))
+            StatCard(
+                "Continue watching",
+                state.progress.size.toString(), Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("Availability breakdown", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Availability.values().forEach { availability ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AvailabilityBadge(availability)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            titles.count { it.availability == availability }.toString(),
+                            color = R2.TextPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                MetaText("Sync: ${state.lastSyncStatus}", color = R2.TextMuted, size = 12)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<TitleItem?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<TitleItem?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    val results = state.catalogTitles.filter {
+        query.isBlank() || it.title.contains(query, ignoreCase = true) ||
+            it.type.label.contains(query, ignoreCase = true)
+    }
+
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        GlassTextField(query, { query = it }, "Search titles", Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        GlassButton(
+            text = "Add Title", icon = Icons.Filled.Add, filled = true,
+            onClick = { creating = true }, modifier = Modifier.fillMaxWidth()
+        )
+        message?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, color = R2.TextSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(16.dp))
+
+        results.forEach { item ->
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .aspectRatio(2f / 3f)
+                            .clickable { onOpen(item) }
+                    ) {
+                        TitleArtwork(item, modifier = Modifier.fillMaxSize(), showTitle = false, cornerRadius = 10)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            item.title, color = R2.TextPrimary, fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        MetaText(
+                            "${item.type.label} • ${item.year} • " +
+                                if (item.published) "Published" else "Unpublished",
+                            size = 11
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        AvailabilityBadge(item.availability)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row {
+                            GlassIconButton(
+                                icon = if (item.featured) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                contentDescription = "Toggle featured",
+                                onClick = { state.setFeatured(item.id, !item.featured) },
+                                size = 38.dp, iconSize = 19.dp, filled = item.featured
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            GlassIconButton(
+                                icon = Icons.Filled.Edit,
+                                contentDescription = "Edit ${item.title}",
+                                onClick = { editing = item },
+                                size = 38.dp, iconSize = 19.dp
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            GlassIconButton(
+                                icon = Icons.Filled.Delete,
+                                contentDescription = "Delete ${item.title}",
+                                onClick = { deleteTarget = item },
+                                size = 38.dp, iconSize = 19.dp
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MetaText("Published", size = 11)
+                            Spacer(Modifier.width(6.dp))
+                            Switch(
+                                checked = item.published,
+                                onCheckedChange = { state.setPublished(item.id, it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = R2.OnAccent,
+                                    checkedTrackColor = R2.Accent,
+                                    uncheckedThumbColor = R2.TextSecondary,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                                    uncheckedBorderColor = R2.GlassBorder
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        if (results.isEmpty()) {
+            EmptyState("No titles match", "Try another search, or add a new title.")
+        }
+    }
+
+    if (creating || editing != null) {
+        TitleEditorDialog(
+            state = state,
+            existing = editing,
+            onDismiss = { creating = false; editing = null },
+            onSaved = { msg ->
+                message = msg
+                creating = false
+                editing = null
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        Dialog(onDismissRequest = { deleteTarget = null }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Delete ${target.title}?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("This removes the title from the local catalog immediately.")
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Delete", filled = true,
+                            onClick = {
+                                message = state.deleteTitle(target.id)
+                                    ?: "Deleted ${target.title}"
+                                deleteTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { deleteTarget = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminGenres(state: AppState) {
+    var newGenre by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            GlassTextField(newGenre, { newGenre = it }, "New genre", Modifier.weight(1f))
+            Spacer(Modifier.width(10.dp))
+            GlassButton(
+                text = "Add", icon = Icons.Filled.Add, filled = true,
+                onClick = {
+                    message = state.addGenre(newGenre) ?: "Genre added"
+                    if (message == "Genre added") newGenre = ""
+                }
+            )
+        }
+        message?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, color = R2.TextSecondary, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(18.dp))
+        state.genres.forEach { genre ->
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(genre, color = R2.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        MetaText(
+                            "${state.catalogTitles.count { genre in it.genres }} titles",
+                            color = R2.TextMuted, size = 11
+                        )
+                    }
+                    GlassIconButton(
+                        icon = Icons.Filled.Delete,
+                        contentDescription = "Remove genre $genre",
+                        onClick = { state.removeGenre(genre) },
+                        size = 38.dp, iconSize = 19.dp
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun AdminHome(state: AppState) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Text("Home sections", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        MetaText("Toggle and reorder the rails shown on Home. Continue Watching always shows when progress exists.")
+        Spacer(Modifier.height(14.dp))
+        state.homeSectionOrder.forEach { section ->
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        section.label, color = R2.TextPrimary,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                    )
+                    GlassIconButton(
+                        Icons.Filled.ArrowUpward, "Move up",
+                        onClick = { state.moveHomeSection(section, true) },
+                        size = 36.dp, iconSize = 18.dp
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    GlassIconButton(
+                        Icons.Filled.ArrowDownward, "Move down",
+                        onClick = { state.moveHomeSection(section, false) },
+                        size = 36.dp, iconSize = 18.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = section in state.homeSectionsEnabled,
+                        onCheckedChange = { state.toggleHomeSection(section, it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = R2.OnAccent,
+                            checkedTrackColor = R2.Accent,
+                            uncheckedThumbColor = R2.TextSecondary,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                            uncheckedBorderColor = R2.GlassBorder
+                        )
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Featured / banner titles", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        MetaText("Featured titles lead the Home hero panel. With none flagged, top popularity is used.")
+        Spacer(Modifier.height(14.dp))
+        state.publishedTitles.sortedByDescending { it.popularity }.forEach { item ->
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            item.title, color = R2.TextPrimary, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        MetaText("${item.type.label} • Popularity ${item.popularity}", size = 11)
+                    }
+                    GlassIconButton(
+                        icon = if (item.featured) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = "Toggle featured ${item.title}",
+                        onClick = { state.setFeatured(item.id, !item.featured) },
+                        size = 40.dp, iconSize = 20.dp, filled = item.featured
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun AdminReports(state: AppState, onOpen: (TitleItem) -> Unit) {
+    val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        if (state.reports.isEmpty()) {
+            EmptyState(
+                "No content reports",
+                "Reports submitted from a title's details page will appear here."
+            )
+        }
+        state.reports.forEach { report ->
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                report.titleName, color = R2.TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            MetaText(
+                                "${report.reason} • ${format.format(Date(report.createdAt))}" +
+                                    if (report.resolved) " • Resolved" else " • Open",
+                                size = 11
+                            )
+                        }
+                        if (!report.resolved) {
+                            GlassIconButton(
+                                Icons.Filled.Check, "Resolve report",
+                                onClick = { state.resolveReport(report.id) },
+                                size = 40.dp, iconSize = 20.dp, filled = true
+                            )
+                        }
+                    }
+                    state.findTitle(report.titleId)?.let { item ->
+                        Spacer(Modifier.height(10.dp))
+                        GlassButton(text = "Open Title", onClick = { onOpen(item) })
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun AdminErrors(state: AppState) {
+    val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        if (state.playbackErrors.isEmpty()) {
+            EmptyState(
+                "No playback errors recorded",
+                "Player errors on this device will be logged here with their error codes."
+            )
+        } else {
+            GlassButton(
+                text = "Clear Error Log", icon = Icons.Filled.Delete,
+                onClick = { state.clearPlaybackErrors() },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(16.dp))
+            state.playbackErrors.forEach { entry ->
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            entry.titleName +
+                                if (entry.episodeNumber > 0) " • E${entry.episodeNumber}" else "",
+                            color = R2.TextPrimary, fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        MetaText(
+                            "${format.format(Date(entry.at))} • Code ${entry.errorCode}",
+                            color = R2.TextMuted, size = 11
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(entry.message, color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminSystem(state: AppState) {
+    var confirmReset by remember { mutableStateOf(false) }
+    val storageMb = state.storageBytes() / (1024.0 * 1024.0)
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("System health (real local checks)", color = R2.TextPrimary, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                HealthRow("App version", "1.1.0 (2)")
+                HealthRow("Local storage used", String.format(Locale.US, "%.2f MB", storageMb))
+                HealthRow("Catalog titles", state.catalogTitles.size.toString())
+                HealthRow("Supabase backend", BackendConfig.supabaseStatus)
+                HealthRow("TMDB metadata", BackendConfig.tmdbStatus)
+                HealthRow("AniList metadata", "Live (no key required)")
+                HealthRow("Cloud sync", state.lastSyncStatus)
+                HealthRow("Signed in account", state.accountEmail ?: "Local profile")
+                HealthRow("Admin role", state.adminRole.label + " (local preview)")
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "The Supabase service-role key is never embedded in the app. " +
+                        "Privileged operations run server-side via RLS + Edge Functions.",
+                    color = R2.TextMuted, size = 12
+                )
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        GlassButton(
+            text = "Reset Catalog to Bundled Originals",
+            icon = Icons.Filled.Close,
+            onClick = { confirmReset = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    if (confirmReset) {
+        Dialog(onDismissRequest = { confirmReset = false }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Reset catalog?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("Admin title/genre edits on this device will be discarded.")
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Reset", filled = true,
+                            onClick = {
+                                state.resetCatalogToBundled()
+                                confirmReset = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { confirmReset = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = R2.TextMuted, fontSize = 13.sp, modifier = Modifier.width(150.dp))
+        Text(value, color = R2.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+    Spacer(Modifier.height(10.dp))
+}
+
+// ---------------------------------------------------------------------------
+// Title editor
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun TitleEditorDialog(
+    state: AppState,
+    existing: TitleItem?,
+    onDismiss: () -> Unit,
+    onSaved: (String) -> Unit
+) {
+    var title by remember { mutableStateOf(existing?.title ?: "") }
+    var description by remember { mutableStateOf(existing?.description ?: "") }
+    var type by remember { mutableStateOf(existing?.type ?: ContentType.MOVIE) }
+    var year by remember { mutableStateOf((existing?.year ?: 2025).toString()) }
+    var rating by remember { mutableStateOf((existing?.rating ?: 8.0).toString()) }
+    var runtime by remember { mutableStateOf(existing?.runtimeMin?.toString() ?: "") }
+    var seasons by remember { mutableStateOf((existing?.seasons ?: 1).toString()) }
+    var language by remember { mutableStateOf(existing?.language ?: "Hindi") }
+    var ageRating by remember { mutableStateOf(existing?.ageRating ?: "13+") }
+    var genresCsv by remember { mutableStateOf(existing?.genres?.joinToString(", ") ?: "") }
+    var castCsv by remember { mutableStateOf(existing?.cast?.joinToString(", ") ?: "") }
+    var popularity by remember { mutableStateOf((existing?.popularity ?: 50).toString()) }
+    var availability by remember { mutableStateOf(existing?.availability ?: Availability.COMING_SOON) }
+    var videoAssetUrl by remember { mutableStateOf(existing?.videoAssetUrl ?: "") }
+    var published by remember { mutableStateOf(existing?.published ?: true) }
+    var featured by remember { mutableStateOf(existing?.featured ?: false) }
+    var dubbed by remember { mutableStateOf(existing?.dubbed ?: false) }
+    var subbed by remember { mutableStateOf(existing?.subbed ?: false) }
+    var episodes by remember { mutableStateOf(existing?.episodes ?: emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        GlassCard(
+            cornerRadius = 28.dp, strong = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (existing == null) "Add Title" else "Edit Title",
+                        color = R2.TextPrimary, fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                    )
+                    GlassIconButton(Icons.Filled.Close, "Close", onClick = onDismiss, size = 38.dp, iconSize = 19.dp)
+                }
+                Spacer(Modifier.height(16.dp))
+
+                GlassTextField(title, { title = it }, "Title", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                GlassTextField(
+                    description, { description = it }, "Description",
+                    Modifier.fillMaxWidth(), singleLine = false
+                )
+                Spacer(Modifier.height(14.dp))
+                MetaText("Type", color = R2.TextMuted, size = 11)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ContentType.values().toList()) { t ->
+                        GlassChip(t.label, type == t, { type = t })
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassTextField(year, { year = it }, "Year", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    GlassTextField(rating, { rating = it }, "Rating", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                    GlassTextField(popularity, { popularity = it }, "Popularity", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (type == ContentType.MOVIE) {
+                        GlassTextField(runtime, { runtime = it }, "Runtime (min)", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    } else {
+                        GlassTextField(seasons, { seasons = it }, "Seasons", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    }
+                    GlassTextField(language, { language = it }, "Language", Modifier.weight(1f))
+                    GlassTextField(ageRating, { ageRating = it }, "Age rating", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassTextField(genresCsv, { genresCsv = it }, "Genres (comma separated)", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                GlassTextField(castCsv, { castCsv = it }, "Cast (comma separated)", Modifier.fillMaxWidth())
+                Spacer(Modifier.height(14.dp))
+                MetaText("Availability", color = R2.TextMuted, size = 11)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(Availability.values().toList()) { a ->
+                        GlassChip(a.label, availability == a, { availability = a })
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassTextField(
+                    videoAssetUrl, { videoAssetUrl = it },
+                    "Licensed video asset URL / reference", Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "Only add assets R2 PRO owns or is licensed to stream. " +
+                        "Licensed Available without an asset keeps Play disabled.",
+                    color = R2.TextMuted, size = 11
+                )
+                Spacer(Modifier.height(14.dp))
+                EditorToggle("Published", published) { published = it }
+                EditorToggle("Featured on Home", featured) { featured = it }
+                if (type == ContentType.ANIME) {
+                    EditorToggle("Dubbed", dubbed) { dubbed = it }
+                    EditorToggle("Subbed", subbed) { subbed = it }
+                }
+
+                if (type != ContentType.MOVIE) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Episodes (${episodes.size})", color = R2.TextPrimary,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Add Episode", icon = Icons.Filled.Add,
+                            onClick = {
+                                val nextNumber = (episodes.maxOfOrNull { it.number } ?: 0) + 1
+                                episodes = episodes + Episode(
+                                    number = nextNumber,
+                                    title = "Episode $nextNumber",
+                                    durationMin = 24,
+                                    audioLanguages = listOf(language),
+                                    subtitles = listOf("English"),
+                                    season = 1,
+                                    introStartSec = 5,
+                                    introEndSec = 85
+                                )
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    episodes.forEachIndexed { index, ep ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    MetaText(
+                                        "S${ep.season} E${ep.number}",
+                                        color = R2.TextPrimary, size = 12
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    GlassIconButton(
+                                        Icons.Filled.Delete, "Delete episode",
+                                        onClick = {
+                                            episodes = episodes.filterIndexed { i, _ -> i != index }
+                                        },
+                                        size = 36.dp, iconSize = 18.dp
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                GlassTextField(
+                                    ep.title,
+                                    { v ->
+                                        episodes = episodes.mapIndexed { i, e ->
+                                            if (i == index) e.copy(title = v) else e
+                                        }
+                                    },
+                                    "Episode title", Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    GlassTextField(
+                                        ep.season.toString(),
+                                        { v ->
+                                            episodes = episodes.mapIndexed { i, e ->
+                                                if (i == index) e.copy(season = v.toIntOrNull() ?: e.season) else e
+                                            }
+                                        },
+                                        "Season", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                                    )
+                                    GlassTextField(
+                                        ep.number.toString(),
+                                        { v ->
+                                            episodes = episodes.mapIndexed { i, e ->
+                                                if (i == index) e.copy(number = v.toIntOrNull() ?: e.number) else e
+                                            }
+                                        },
+                                        "Number", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                                    )
+                                    GlassTextField(
+                                        ep.durationMin.toString(),
+                                        { v ->
+                                            episodes = episodes.mapIndexed { i, e ->
+                                                if (i == index) e.copy(durationMin = v.toIntOrNull() ?: e.durationMin) else e
+                                            }
+                                        },
+                                        "Minutes", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                                    )
+                                    GlassTextField(
+                                        ep.introEndSec?.toString() ?: "",
+                                        { v ->
+                                            episodes = episodes.mapIndexed { i, e ->
+                                                if (i == index) e.copy(introEndSec = v.toIntOrNull()) else e
+                                            }
+                                        },
+                                        "Intro ends (s)", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = Color(0xFFFF9E9E), fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = "Save Title", icon = Icons.Filled.Check, filled = true,
+                        onClick = {
+                            val slug = title.lowercase()
+                                .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                            val id = existing?.id ?: slug.ifBlank { "title-${System.currentTimeMillis()}" }
+                            val item = TitleItem(
+                                id = id,
+                                type = type,
+                                title = title.trim(),
+                                description = description.trim(),
+                                year = year.toIntOrNull() ?: 2025,
+                                genres = genresCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                    .ifEmpty { listOf("Drama") },
+                                rating = rating.toDoubleOrNull()?.coerceIn(0.0, 10.0) ?: 0.0,
+                                runtimeMin = if (type == ContentType.MOVIE) runtime.toIntOrNull() else null,
+                                seasons = if (type == ContentType.MOVIE) 0 else seasons.toIntOrNull() ?: 1,
+                                episodes = if (type == ContentType.MOVIE) emptyList() else episodes,
+                                language = language.trim().ifBlank { "English" },
+                                ageRating = ageRating.trim().ifBlank { "13+" },
+                                cast = castCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                                popularity = popularity.toIntOrNull()?.coerceIn(0, 100) ?: 50,
+                                addedDaysAgo = existing?.addedDaysAgo ?: 0,
+                                dubbed = dubbed,
+                                subbed = subbed,
+                                availability = availability,
+                                videoAssetUrl = videoAssetUrl.trim().takeIf { it.isNotEmpty() },
+                                published = published,
+                                featured = featured,
+                                posterUrl = existing?.posterUrl,
+                                backdropUrl = existing?.backdropUrl,
+                                metadataSource = existing?.metadataSource ?: "R2 PRO Original",
+                                externalId = existing?.externalId,
+                                artSeed = existing?.artSeed ?: (id.hashCode() and 0x7fffffff) % 997
+                            )
+                            val result = state.upsertTitle(item)
+                            if (result != null) error = result
+                            else onSaved(if (existing == null) "Title added" else "Title saved")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = "Cancel", onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = R2.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = R2.OnAccent,
+                checkedTrackColor = R2.Accent,
+                uncheckedThumbColor = R2.TextSecondary,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                uncheckedBorderColor = R2.GlassBorder
+            )
+        )
+    }
+}

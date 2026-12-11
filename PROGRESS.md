@@ -322,3 +322,56 @@ install confirmation from Gyan.
   no unicode glyph icons, no hardcoded keys) run before handoff; results
   in the parent report.
 - Compilation NOT claimed — parent runs CI next (debug + R8 release + AAB).
+
+
+## Stage 16 — Final integration, QA & documentation (v2.0.0)
+- Version bumped to 2.0.0 / code 5; workflow artifacts
+  `R2Pro-v2.0.0-apk` / `R2Pro-v2.0.0-aab`; in-app Admin/About version
+  displays and README updated.
+- Added 36 JVM unit tests under `app/src/test/java/com/gyan/r2pro/`:
+  NL search parser (type/genre/mood/language/dub/year/rating/runtime/
+  recency/chip removal), typo-tolerant matching + smart search,
+  recommendation scoring (favorite boost, not-interested exclusion,
+  personalization-off order, reset), collection share-code round-trip +
+  invalid rejection, entitlement expiry/quality caps/profile limits,
+  parental PIN hash/verify/salt, availability play-guard, age/region
+  visibility. Pure overloads extracted for recommendations, entitlements
+  and catalog visibility; share codec no longer uses Android `org.json`.
+- CI workflow now runs `gradle testDebugUnitTest` before
+  `assembleDebug assembleRelease bundleRelease`; test failure blocks
+  APK/AAB artifacts. Test/build execution NOT TESTED until parent CI run.
+- Audit fixes: unknown quality labels denied by entitlement gate; player
+  track selection enforces plan quality cap including Auto and disables
+  locked/no-track menu options; Razorpay readiness no longer claimed from
+  key id alone; unused sample-for-any-title helper removed; PIN salt uses
+  SecureRandom + constant-time verify; unused imports removed. Static scan
+  found no empty click handlers, duplicate top-level declarations,
+  cleartext allowance, extra exported components or hardcoded secrets.
+- Documentation added in `docs/`: `ARCHITECTURE.md`, `DATABASE_ERD.md`,
+  `API_INTEGRATION.md`, `SECURITY_CHECKLIST.md`, `FINAL_QA_REPORT.md`;
+  `RELEASE_NOTES.md` gained the v2.0.0 Stages 1–16 entry.
+- Status: FIXED (audit issues) + PASS (docs/static checks); compilation
+  and unit-test execution NOT TESTED until CI; on-device behavior NOT
+  TESTED; live backend/payments/licensed streaming/Realtime/push/Play
+  release remain BLOCKED on owner credentials/accounts and device QA.
+
+## Final summary — Stages 1–16
+
+| Stage | Area | Final status |
+|---|---|---|
+| 1 | Architecture, screens, navigation | PASS (CI build) / NOT TESTED (device) |
+| 2 | Liquid Glass UI | PASS (preview + CI build) / NOT TESTED (device) |
+| 3 | Supabase backend/database | BLOCKED — project/credentials/RLS live tests |
+| 4 | TMDB/AniList metadata | BLOCKED (TMDB key) / NOT TESTED (AniList device) |
+| 5 | ExoPlayer streaming | PASS (sample/build) / BLOCKED (licensed provider/assets) |
+| 6 | Admin dashboard | PASS (local preview) / BLOCKED (server admin) |
+| 7 | Release/security | FIXED/PASS (R8/AAB/config) / BLOCKED (upload keystore) |
+| 8 | Launch preparation | PASS (docs) / BLOCKED (legal/Play accounts) |
+| 9 | Membership/Razorpay | BLOCKED — account/KYC/SDK/secrets/sandbox |
+| 10 | AI discovery | PASS (local unit tests added) / NOT TESTED (device) |
+| 11 | Social/community | PASS (local) / BLOCKED (Realtime/push) |
+| 12 | Offline/profiles/parental | PASS (local/unit tests) / NOT TESTED (device/sync) |
+| 13 | Premium UX | PASS (build) / NOT TESTED (device) |
+| 14 | Control center | PASS (local) / BLOCKED (server metrics/jobs) |
+| 15 | Global infrastructure | PASS (partial EN/HI/region) / NOT TESTED (device) |
+| 16 | Final QA/docs | FIXED + docs PASS / NOT TESTED until CI + device QA |

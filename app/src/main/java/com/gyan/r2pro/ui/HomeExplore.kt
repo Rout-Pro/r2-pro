@@ -1,0 +1,637 @@
+package com.gyan.r2pro.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.Catalog
+import com.gyan.r2pro.data.ContentType
+import com.gyan.r2pro.data.TitleItem
+
+// ---------------------------------------------------------------------------
+// HOME
+// ---------------------------------------------------------------------------
+
+@Composable
+fun HomeScreen(
+    state: AppState,
+    onOpen: (TitleItem) -> Unit,
+    onPlay: (TitleItem, Int) -> Unit,
+    onNotifications: () -> Unit,
+    onProfile: () -> Unit,
+    onExplore: () -> Unit
+) {
+    val titles = Catalog.titles
+    val featuredPool = remember { titles.sortedByDescending { it.popularity }.take(3) }
+    var featuredIndex by remember { mutableIntStateOf(0) }
+    val featured = featuredPool[featuredIndex]
+
+    val continueWatching = state.progress.values
+        .sortedByDescending { it.updatedAt }
+        .mapNotNull { p -> titles.firstOrNull { it.id == p.titleId }?.let { it to p } }
+    val recentlyWatched = state.history.mapNotNull { h -> titles.firstOrNull { it.id == h.titleId } }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "R2 PRO", color = R2.TextPrimary, fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text("Good evening, Gyan", color = R2.TextSecondary, fontSize = 13.sp)
+                }
+                GlassIconButton(
+                    icon = Icons.Filled.Notifications,
+                    contentDescription = "Notifications",
+                    onClick = onNotifications,
+                    badge = state.notificationsOn
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.clickable { onProfile() }) {
+                    GlassAvatar("Gyan", size = 44.dp)
+                }
+            }
+        }
+
+        item {
+            // Featured floating glass panel
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                cornerRadius = 30.dp,
+                strong = true
+            ) {
+                Column {
+                    Box {
+                        TitleArtwork(
+                            featured,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 10f),
+                            showTitle = false,
+                            cornerRadius = 0
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 10f)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color(0xCC050609)),
+                                        startY = 120f
+                                    )
+                                )
+                        )
+                        // Circular play control over the artwork
+                        GlassIconButton(
+                            icon = Icons.Filled.PlayArrow,
+                            contentDescription = "Play ${featured.title}",
+                            onClick = {
+                                val ep = state.progressFor(featured.id)?.episodeNumber
+                                    ?: if (featured.isEpisodic) 1 else 0
+                                onPlay(featured, ep)
+                            },
+                            size = 64.dp, iconSize = 32.dp, filled = true,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                        Text(
+                            text = if (featured.isEpisodic) "NEW SEASON" else "FEATURED",
+                            color = R2.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(16.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x66000000))
+                                .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+                        Text(
+                            featured.title, color = R2.TextPrimary, fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD479), modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            MetaText(
+                                "${featured.rating}  •  ${featured.year}  •  ${featured.genres.joinToString(" / ")}  •  ${featured.ageRating}",
+                                size = 13
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            featured.description, color = R2.TextSecondary, fontSize = 14.sp,
+                            lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Row {
+                            GlassButton(
+                                text = "Watch Now",
+                                icon = Icons.Filled.PlayArrow,
+                                filled = true,
+                                onClick = {
+                                    val ep = state.progressFor(featured.id)?.episodeNumber
+                                        ?: if (featured.isEpisodic) 1 else 0
+                                    onPlay(featured, ep)
+                                }
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            GlassButton(
+                                text = "More Info",
+                                icon = Icons.Filled.Info,
+                                onClick = { onOpen(featured) }
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        // Pagination indicators
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            featuredPool.forEachIndexed { i, _ ->
+                                Box(
+                                    modifier = Modifier
+                                        .height(4.dp)
+                                        .width(if (i == featuredIndex) 26.dp else 10.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (i == featuredIndex) R2.Accent else Color.White.copy(alpha = 0.25f))
+                                        .clickable { featuredIndex = i }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+
+        if (continueWatching.isNotEmpty()) {
+            item {
+                SectionHeader("Continue Watching")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(continueWatching, key = { it.first.id }) { (item, prog) ->
+                        ContinueCard(
+                            item = item,
+                            progress = prog,
+                            onPlay = { onPlay(item, prog.episodeNumber) },
+                            onOpen = { onOpen(item) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(26.dp))
+            }
+        }
+
+        item {
+            PosterRail(
+                "Trending Movies",
+                titles.filter { it.type == ContentType.MOVIE }.sortedByDescending { it.popularity },
+                onOpen, onSeeAll = onExplore
+            )
+            PosterRail(
+                "Popular Anime",
+                titles.filter { it.type == ContentType.ANIME }.sortedByDescending { it.popularity },
+                onOpen, onSeeAll = onExplore
+            )
+            PosterRail(
+                "Recently Added",
+                titles.sortedBy { it.addedDaysAgo }.take(10),
+                onOpen, onSeeAll = onExplore
+            )
+            PosterRail(
+                "Popular Series",
+                titles.filter { it.type == ContentType.SERIES }.sortedByDescending { it.popularity },
+                onOpen, onSeeAll = onExplore
+            )
+            PosterRail(
+                "Top Rated",
+                titles.sortedByDescending { it.rating }.take(10),
+                onOpen, onSeeAll = onExplore
+            )
+            if (state.personalizedRows) {
+                val favGenres = state.favorites
+                    .mapNotNull { id -> titles.firstOrNull { it.id == id } }
+                    .flatMap { it.genres }.toSet()
+                val recommended = titles
+                    .filter { it.id !in state.favorites }
+                    .sortedByDescending { item ->
+                        item.genres.count { g -> g in favGenres } * 20 + item.popularity
+                    }
+                    .take(10)
+                PosterRail("Recommended For You", recommended, onOpen, onSeeAll = onExplore)
+            }
+            if (recentlyWatched.isNotEmpty()) {
+                PosterRail("Recently Watched", recentlyWatched, onOpen)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EXPLORE
+// ---------------------------------------------------------------------------
+
+private enum class SortMode(val label: String) {
+    POPULARITY("Popularity"), RATING("Rating"), YEAR("Year")
+}
+
+@Composable
+fun ExploreScreen(
+    state: AppState,
+    onOpen: (TitleItem) -> Unit
+) {
+    var typeFilter by remember { mutableStateOf<ContentType?>(null) }
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+    var yearFilter by remember { mutableStateOf<Int?>(null) } // minimum year
+    var languageFilter by remember { mutableStateOf<String?>(null) }
+    var minRating by remember { mutableStateOf(0.0) }
+    var sortMode by remember { mutableStateOf(SortMode.POPULARITY) }
+    var animeKind by remember { mutableStateOf<String?>(null) } // Dubbed / Subbed
+
+    val filtersActive = typeFilter != null || genreFilter != null || yearFilter != null ||
+        languageFilter != null || minRating > 0.0 || animeKind != null
+
+    val results = Catalog.titles.filter { item ->
+        (typeFilter == null || item.type == typeFilter) &&
+            (genreFilter == null || genreFilter in item.genres) &&
+            (yearFilter == null || item.year >= yearFilter!!) &&
+            (languageFilter == null || item.language == languageFilter) &&
+            item.rating >= minRating &&
+            (animeKind == null ||
+                (animeKind == "Dubbed" && item.dubbed) ||
+                (animeKind == "Subbed" && item.subbed))
+    }.let { list ->
+        when (sortMode) {
+            SortMode.POPULARITY -> list.sortedByDescending { it.popularity }
+            SortMode.RATING -> list.sortedByDescending { it.rating }
+            SortMode.YEAR -> list.sortedByDescending { it.year }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Text("Explore", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Movies, anime and series — filtered your way.", color = R2.TextSecondary, fontSize = 13.sp)
+            }
+
+            // Type selector
+            ChipRow {
+                GlassChip("All", typeFilter == null && animeKind == null, { typeFilter = null; animeKind = null })
+                GlassChip("Movies", typeFilter == ContentType.MOVIE, { typeFilter = ContentType.MOVIE; animeKind = null })
+                GlassChip("Anime", typeFilter == ContentType.ANIME && animeKind == null, { typeFilter = ContentType.ANIME; animeKind = null })
+                GlassChip("Series", typeFilter == ContentType.SERIES, { typeFilter = ContentType.SERIES; animeKind = null })
+                GlassChip("Dubbed Anime", animeKind == "Dubbed", { typeFilter = ContentType.ANIME; animeKind = "Dubbed" })
+                GlassChip("Subbed Anime", animeKind == "Subbed", { typeFilter = ContentType.ANIME; animeKind = "Subbed" })
+            }
+            Spacer(Modifier.height(10.dp))
+            // Genre selector
+            ChipRow {
+                GlassChip("All Genres", genreFilter == null, { genreFilter = null })
+                Catalog.genres.forEach { g ->
+                    GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // Year / language / rating / sort
+            ChipRow {
+                GlassChip("Any Year", yearFilter == null, { yearFilter = null })
+                GlassChip("2025", yearFilter == 2025, { yearFilter = 2025 })
+                GlassChip("2024+", yearFilter == 2024, { yearFilter = 2024 })
+                GlassChip("2023+", yearFilter == 2023, { yearFilter = 2023 })
+                Catalog.languages.forEach { lang ->
+                    GlassChip(lang, languageFilter == lang, {
+                        languageFilter = if (languageFilter == lang) null else lang
+                    })
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            ChipRow {
+                GlassChip("Any Rating", minRating == 0.0, { minRating = 0.0 })
+                GlassChip("8.5+", minRating == 8.5, { minRating = 8.5 })
+                GlassChip("9.0+", minRating == 9.0, { minRating = 9.0 })
+                SortMode.values().forEach { mode ->
+                    GlassChip("Sort: ${mode.label}", sortMode == mode, { sortMode = mode })
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
+
+        if (filtersActive) {
+            item {
+                SectionHeader("${results.size} result${if (results.size == 1) "" else "s"}")
+                if (results.isEmpty()) {
+                    EmptyState(
+                        "Nothing matches those filters",
+                        "Try removing a genre or lowering the minimum rating."
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+            items(results.chunked(3)) { rowItems ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        PosterCard(item, onClick = { onOpen(item) }, width = 104)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        } else {
+            item {
+                val movies = Catalog.titles.filter { it.type == ContentType.MOVIE }
+                val anime = Catalog.titles.filter { it.type == ContentType.ANIME }
+                Text(
+                    "MOVIES", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+                PosterRail("Latest Movies", movies.sortedByDescending { it.year }, onOpen)
+                PosterRail("Trending Movies", movies.sortedByDescending { it.popularity }, onOpen)
+                PosterRail("Popular Movies", movies.sortedByDescending { it.popularity }.reversed(), onOpen)
+                PosterRail("Top Rated Movies", movies.sortedByDescending { it.rating }, onOpen)
+                listOf("Action", "Adventure", "Comedy", "Horror", "Thriller", "Romance", "Sci-Fi", "Animation")
+                    .forEach { genre ->
+                        PosterRail(
+                            genre,
+                            Catalog.titles.filter { genre in it.genres }.sortedByDescending { it.popularity },
+                            onOpen
+                        )
+                    }
+
+                Text(
+                    "ANIME", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+                PosterRail("Trending Anime", anime.sortedByDescending { it.popularity }, onOpen)
+                PosterRail("Popular Anime", anime.sortedByDescending { it.rating }, onOpen)
+                PosterRail("Recently Updated", anime.sortedBy { it.addedDaysAgo }, onOpen)
+                PosterRail("New Episodes", anime.filter { it.addedDaysAgo <= 7 }, onOpen)
+                PosterRail("Top Rated Anime", anime.sortedByDescending { it.rating }, onOpen)
+                PosterRail("Dubbed Anime", anime.filter { it.dubbed }, onOpen)
+                PosterRail("Subbed Anime", anime.filter { it.subbed }, onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SEARCH
+// ---------------------------------------------------------------------------
+
+@Composable
+fun SearchScreen(
+    state: AppState,
+    onOpen: (TitleItem) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var genreFilter by remember { mutableStateOf<String?>(null) }
+
+    val results = Catalog.titles.filter { item ->
+        val q = query.trim()
+        val matchesQuery = q.isEmpty() ||
+            item.title.contains(q, ignoreCase = true) ||
+            item.genres.any { it.contains(q, ignoreCase = true) } ||
+            item.cast.any { it.contains(q, ignoreCase = true) } ||
+            item.type.label.contains(q, ignoreCase = true)
+        matchesQuery && (genreFilter == null || genreFilter in item.genres)
+    }.sortedByDescending { it.popularity }
+
+    val trendingSearches = listOf("Neon Ronin", "Anime", "Horror", "Sci-Fi", "Romance", "Moonfall City", "Thriller")
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Text("Search", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(16.dp))
+                // Large glass search field
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(R2.GlassStrong)
+                        .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text("Movies, anime, series, genres…", color = R2.TextMuted, fontSize = 15.sp)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = R2.TextPrimary, fontSize = 15.sp),
+                            cursorBrush = SolidColor(R2.Accent),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Icon(
+                            Icons.Filled.Close, contentDescription = "Clear search",
+                            tint = R2.TextSecondary,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable {
+                                    state.addRecentSearch(query)
+                                    query = ""
+                                }
+                        )
+                    }
+                }
+            }
+
+            ChipRow {
+                GlassChip("All Genres", genreFilter == null, { genreFilter = null })
+                Catalog.genres.forEach { g ->
+                    GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+
+        if (query.isBlank() && genreFilter == null) {
+            if (state.recentSearches.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.History, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Recent Searches", color = R2.TextPrimary, fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "Clear", color = R2.TextSecondary, fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { state.clearRecentSearches() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    ChipRow {
+                        state.recentSearches.forEach { recent ->
+                            GlassChip(recent, false, { query = recent })
+                        }
+                    }
+                    Spacer(Modifier.height(22.dp))
+                }
+            }
+            item {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.TrendingUp, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Trending Searches", color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(10.dp))
+                ChipRow {
+                    trendingSearches.forEach { t ->
+                        GlassChip(t, false, { query = t })
+                    }
+                }
+                Spacer(Modifier.height(26.dp))
+                PosterRail(
+                    "Trending Now",
+                    Catalog.titles.sortedByDescending { it.popularity }.take(10),
+                    onOpen
+                )
+            }
+        } else {
+            item {
+                SectionHeader("${results.size} result${if (results.size == 1) "" else "s"}")
+                if (results.isEmpty()) {
+                    EmptyState(
+                        "No matches for \"$query\"",
+                        "Check the spelling, or try a genre like Action, Horror or Romance."
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+            items(results.chunked(3)) { rowItems ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        PosterCard(
+                            item,
+                            onClick = {
+                                state.addRecentSearch(query)
+                                onOpen(item)
+                            },
+                            width = 104
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}

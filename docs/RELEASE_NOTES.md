@@ -1,5 +1,36 @@
 # R2 PRO — Release Notes
 
+## v2.0.0 (versionCode 5) — Stages 1–16 final integration
+
+**Final QA & tests (Stage 16)**
+- 36 JVM unit tests cover natural-language search parsing, typo-tolerant
+  matching, recommendation scoring, collection share-code round-trip and
+  invalid-code rejection, entitlement expiry/quality caps, parental PIN
+  hashing, availability play-guard and age/region visibility.
+- CI now runs `gradle testDebugUnitTest` before assembling debug/release
+  APKs and the AAB; a failing test blocks release artifacts.
+- Audit fixes: unknown quality labels no longer pass entitlement checks;
+  ExoPlayer track selection enforces the plan quality cap including Auto;
+  locked/no-track player menu options are disabled; Razorpay UI no longer
+  claims checkout readiness from a key id alone; parental PIN salt uses
+  SecureRandom with constant-time verification; collection share codec no
+  longer depends on Android `org.json`.
+- Final documentation added: `ARCHITECTURE.md`, `DATABASE_ERD.md`,
+  `API_INTEGRATION.md`, `SECURITY_CHECKLIST.md`, `FINAL_QA_REPORT.md`.
+
+**Complete app through Stage 15**
+- Liquid Glass Home/Explore/Search/Details/Player/My List/Profile,
+  membership entitlements, smart discovery/Ask R2, social/collections/
+  reviews/watch-party rooms, downloads, multiple profiles, parental
+  controls, voice search/accessibility options, Admin Control Center,
+  English/Hindi core UI and regional availability.
+- Backend migrations 001–004 and Edge Function structure are ready to
+  apply. Supabase, TMDB, licensed streaming, Razorpay checkout, Realtime,
+  server AI and push remain **NOT CONFIGURED** until real credentials and
+  integration tests exist. Sample playback remains clearly labelled.
+- Release remains debug-signed until a real Play upload keystore is
+  configured. On-device behavior is NOT TESTED until install confirmation.
+
 ## v1.3.0 (versionCode 4) — Stages 11–15
 
 **Social & Community (Stage 11)**

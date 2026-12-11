@@ -1,6 +1,7 @@
 package com.gyan.r2pro.ui
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -48,6 +51,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -112,8 +119,16 @@ fun CinematicBackground(modifier: Modifier = Modifier) {
         ),
         label = "fogDrift"
     )
-    // Reduced motion: fog stays perfectly still.
-    val drift = if (reducedMotion) 0.5f else animatedDrift
+    // Reduced motion: fog stays perfectly still. Otherwise quantize the
+    // 42s drift to 240 steps: sway moves <0.5px per step (invisible), but
+    // the full-screen canvas redraws ~6x/sec instead of every frame, which
+    // was competing with list scrolling on top of it.
+    val driftState = remember(reducedMotion) {
+        derivedStateOf {
+            if (reducedMotion) 0.5f else (animatedDrift * 240f).toInt() / 240f
+        }
+    }
+    val drift by driftState
     Box(modifier = modifier.fillMaxSize().background(R2.Bg)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -137,13 +152,7 @@ fun CinematicBackground(modifier: Modifier = Modifier) {
             )
             // Drifting fog banks
             val fogColor = Color(0xFF9FB2C8)
-            val banks = listOf(
-                Triple(0.18f, 0.22f, 0.75f),
-                Triple(0.85f, 0.38f, 0.85f),
-                Triple(0.30f, 0.62f, 0.95f),
-                Triple(0.75f, 0.85f, 0.80f)
-            )
-            banks.forEachIndexed { i, (fx, fy, fr) ->
+            fogBanks.forEachIndexed { i, (fx, fy, fr) ->
                 val sway = (drift - 0.5f) * w * 0.10f * if (i % 2 == 0) 1f else -1f
                 val center = Offset(w * fx + sway, h * fy)
                 drawCircle(
@@ -168,12 +177,26 @@ fun CinematicBackground(modifier: Modifier = Modifier) {
     }
 }
 
+private val fogBanks = listOf(
+    Triple(0.18f, 0.22f, 0.75f),
+    Triple(0.85f, 0.38f, 0.85f),
+    Triple(0.30f, 0.62f, 0.95f),
+    Triple(0.75f, 0.85f, 0.80f)
+)
+
 /** Press-scale modifier used by posters and glass controls. */
 @Composable
 fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale = if (pressed) 0.96f else 1f
-    return this.graphicsLayer(scaleX = scale, scaleY = scale)
+    val reducedMotion = LocalReducedMotion.current
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 120),
+        label = "pressScale"
+    )
+    // Lambda form: scale is read in the draw phase, so animating it does
+    // not recompose the whole card/poster subtree.
+    return this.graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
 /** Reusable Liquid Glass surface: translucent fill, thin border, top highlight. */
@@ -185,34 +208,44 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val interaction = remember { MutableInteractionSource() }
     val highContrast = LocalHighContrast.current
-    var m = modifier
-        .shadow(elevation = 18.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                colors = listOf(
-                    if (strong) R2.GlassStrong else R2.Glass,
-                    Color(0x0AFFFFFF)
-                )
+    val fillBrush = remember(strong) {
+        Brush.verticalGradient(
+            colors = listOf(
+                if (strong) R2.GlassStrong else R2.Glass,
+                Color(0x0AFFFFFF)
             )
         )
+    }
+    val borderBrush = remember(highContrast) {
+        Brush.verticalGradient(
+            colors = if (highContrast) {
+                listOf(Color(0x8CFFFFFF), Color(0x66FFFFFF), Color(0x40FFFFFF))
+            } else {
+                listOf(Color(0x3DFFFFFF), R2.GlassBorder, Color(0x14FFFFFF))
+            }
+        )
+    }
+    var m = modifier
+        // 10dp (was 18dp): large-radius shadows on every card in a scrolling
+        // list are a classic frame-time cost; the look is near-identical on
+        // the near-black background.
+        .shadow(elevation = 10.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .clip(shape)
+        .background(fillBrush)
         .border(
             width = if (highContrast) 1.5.dp else 1.dp,
-            brush = Brush.verticalGradient(
-                colors = if (highContrast) {
-                    listOf(Color(0x8CFFFFFF), Color(0x66FFFFFF), Color(0x40FFFFFF))
-                } else {
-                    listOf(Color(0x3DFFFFFF), R2.GlassBorder, Color(0x14FFFFFF))
-                }
-            ),
+            brush = borderBrush,
             shape = shape
         )
     if (onClick != null) {
         m = m.pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .clickable(
+                interactionSource = interaction, indication = null,
+                role = Role.Button
+            ) { onClick() }
     }
     Box(modifier = m, content = content)
 }
@@ -224,9 +257,10 @@ fun GlassButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    filled: Boolean = false
+    filled: Boolean = false,
+    enabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(50)
+    val shape = remember { RoundedCornerShape(50) }
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
@@ -235,7 +269,12 @@ fun GlassButton(
             .clip(shape)
             .background(if (filled) R2.Accent else R2.GlassStrong)
             .border(1.dp, if (filled) Color.Transparent else R2.GlassBorder, shape)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .clickable(
+                interactionSource = interaction, indication = null,
+                enabled = enabled, role = Role.Button
+            ) { onClick() }
+            .heightIn(min = 48.dp)
             .padding(horizontal = 22.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -267,18 +306,24 @@ fun GlassIconButton(
     size: Dp = 44.dp,
     iconSize: Dp = 22.dp,
     filled: Boolean = false,
-    badge: Boolean = false
+    badge: Boolean = false,
+    enabled: Boolean = true
 ) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .size(size)
+            // Never below a 44dp touch target, whatever size was requested.
+            .size(maxOf(size, 44.dp))
             .pressScale(interaction)
             .shadow(elevation = 10.dp, shape = CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(CircleShape)
             .background(if (filled) R2.Accent else R2.GlassStrong)
             .border(1.dp, if (filled) Color.Transparent else R2.GlassBorder, CircleShape)
-            .clickable(interactionSource = interaction, indication = null) { onClick() },
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .clickable(
+                interactionSource = interaction, indication = null,
+                enabled = enabled, role = Role.Button
+            ) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -308,7 +353,7 @@ fun GlassChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(50)
+    val shape = remember { RoundedCornerShape(50) }
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
@@ -316,8 +361,14 @@ fun GlassChip(
             .clip(shape)
             .background(if (selected) R2.Accent else R2.Glass)
             .border(1.dp, if (selected) Color.Transparent else R2.GlassBorder, shape)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .semantics { this.selected = selected }
+            .clickable(
+                interactionSource = interaction, indication = null,
+                role = Role.Button
+            ) { onClick() }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
@@ -350,8 +401,9 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, onSeeAll: (() ->
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .clickable { onSeeAll() }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .clickable(role = Role.Button) { onSeeAll() }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
             )
         }
     }
@@ -380,17 +432,18 @@ private val avatarPalettes = listOf(
 
 @Composable
 fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp, seed: Int = 0) {
-    val initials = name.split(" ").filter { it.isNotBlank() }
-        .take(2).joinToString("") { it.first().uppercase() }
+    val initials = remember(name) {
+        name.split(" ").filter { it.isNotBlank() }
+            .take(2).joinToString("") { it.first().uppercase() }
+    }
+    val brush = remember(seed) {
+        Brush.linearGradient(colors = avatarPalettes[seed.mod(avatarPalettes.size)])
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = avatarPalettes[seed.mod(avatarPalettes.size)]
-                )
-            )
+            .background(brush)
             .border(1.dp, R2.GlassBorder, CircleShape),
         contentAlignment = Alignment.Center
     ) {
@@ -412,7 +465,15 @@ fun ShimmerBlock(modifier: Modifier = Modifier, cornerRadius: Dp = 18.dp) {
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
         label = "shimmerT"
     )
-    val t = if (LocalReducedMotion.current) 0.5f else animatedT
+    // Quantized like the fog drift: 24 steps over 1.4s is visually smooth
+    // but avoids recomposing every shimmer block on every frame.
+    val reducedMotion = LocalReducedMotion.current
+    val tState = remember(reducedMotion) {
+        derivedStateOf {
+            if (reducedMotion) 0.5f else (animatedT * 24f).toInt() / 24f
+        }
+    }
+    val t by tState
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
@@ -449,6 +510,7 @@ fun GlassTextField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(R2.Glass)
                 .border(1.dp, R2.GlassBorder, RoundedCornerShape(16.dp))
@@ -466,7 +528,9 @@ fun GlassTextField(
                 visualTransformation = if (password) PasswordVisualTransformation()
                     else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = label }
             )
         }
     }

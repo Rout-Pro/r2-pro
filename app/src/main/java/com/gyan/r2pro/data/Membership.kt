@@ -140,7 +140,13 @@ object PaymentsConfig {
     const val RAZORPAY_KEY_ID = "" // NOT CONFIGURED — Stage 9
     const val CREATE_ORDER_FUNCTION = "create-order"
 
-    val configured: Boolean get() = RAZORPAY_KEY_ID.isNotBlank()
+    val keyConfigured: Boolean get() = RAZORPAY_KEY_ID.isNotBlank()
+    /**
+     * The Razorpay Android SDK checkout is not integrated yet. A public key
+     * id alone must never make the UI claim checkout is ready.
+     */
+    val checkoutReady: Boolean get() = false
+    val configured: Boolean get() = keyConfigured && checkoutReady
     val status: String get() = if (configured) "Configured" else "NOT CONFIGURED"
 }
 
@@ -161,8 +167,9 @@ object NotConfiguredCheckout : CheckoutProvider {
 }
 
 object CheckoutProviders {
-    fun active(): CheckoutProvider =
-        if (PaymentsConfig.configured) NotConfiguredCheckout else NotConfiguredCheckout
+    // Until the Razorpay SDK checkout is integrated behind this boundary,
+    // the only truthful provider is the not-configured explanation.
+    fun active(): CheckoutProvider = NotConfiguredCheckout
 }
 
 /**
@@ -171,38 +178,70 @@ object CheckoutProviders {
  */
 object EntitlementManager {
 
-    fun currentPlan(state: AppState, now: Long = System.currentTimeMillis()): PlanDefinition {
-        val expired = state.planExpiresAt in 1..now
-        val effective = if (expired) PlanId.FREE else state.planId
-        return Plans.definition(effective)
+    /** Pure plan resolution used by AppState and JVM unit tests. */
+    fun resolvePlan(planId: PlanId, planExpiresAt: Long, now: Long): PlanDefinition {
+        val expired = planExpiresAt in 1..now
+        return Plans.definition(if (expired) PlanId.FREE else planId)
     }
+
+    fun currentPlan(state: AppState, now: Long = System.currentTimeMillis()): PlanDefinition =
+        resolvePlan(state.planId, state.planExpiresAt, now)
 
     fun isPreviewPlan(state: AppState): Boolean =
         state.planSource == PlanSource.PREVIEW && state.planId != PlanId.FREE
 
+    fun isExpired(planId: PlanId, planExpiresAt: Long, now: Long): Boolean =
+        planId != PlanId.FREE && planExpiresAt in 1..now
+
     fun planExpired(state: AppState, now: Long = System.currentTimeMillis()): Boolean =
-        state.planId != PlanId.FREE && state.planExpiresAt in 1..now
+        isExpired(state.planId, state.planExpiresAt, now)
+
+    /** Pure quality gate. Unknown labels are denied; only Auto bypasses. */
+    fun canUseQuality(planId: PlanId, planExpiresAt: Long, quality: String, now: Long): Boolean {
+        if (quality == "Auto") return true
+        val rank = Plans.qualityRank(quality)
+        if (rank < 0) return false
+        val cap = resolvePlan(planId, planExpiresAt, now).qualityCap
+        return rank <= Plans.qualityRank(cap)
+    }
 
     /** Real gate used by the quality picker today. */
-    fun canUseQuality(state: AppState, quality: String): Boolean {
-        if (quality == "Auto") return true
-        val cap = currentPlan(state).qualityCap
-        return Plans.qualityRank(quality) <= Plans.qualityRank(cap)
-    }
+    fun canUseQuality(state: AppState, quality: String): Boolean =
+        canUseQuality(state.planId, state.planExpiresAt, quality, System.currentTimeMillis())
+
+    /** Numeric height cap for ExoPlayer track selection. */
+    fun qualityCapHeight(planId: PlanId, planExpiresAt: Long, now: Long): Int =
+        resolvePlan(planId, planExpiresAt, now).qualityCap.removeSuffix("p").toIntOrNull() ?: 720
+
+    fun qualityCapHeight(state: AppState): Int =
+        qualityCapHeight(state.planId, state.planExpiresAt, System.currentTimeMillis())
+
+    fun canUseQualityHeight(planId: PlanId, planExpiresAt: Long, height: Int, now: Long): Boolean =
+        height > 0 && height <= qualityCapHeight(planId, planExpiresAt, now)
 
     fun qualityGateMessage(state: AppState, quality: String): String =
         "$quality needs Premium or Ultimate. Your ${currentPlan(state).id.label} plan " +
             "allows up to ${currentPlan(state).qualityCap}. See Membership in Profile."
 
     /** Downloads ship in Stage 12; entitlement is already decided here. */
+    fun canDownload(planId: PlanId, planExpiresAt: Long, now: Long): Boolean =
+        resolvePlan(planId, planExpiresAt, now).id != PlanId.FREE
+
     fun canDownload(state: AppState): Boolean =
-        currentPlan(state).id != PlanId.FREE
+        canDownload(state.planId, state.planExpiresAt, System.currentTimeMillis())
 
     /** Watch Party ships in Stage 11; entitlement is already decided here. */
-    fun canWatchParty(state: AppState): Boolean =
-        currentPlan(state).id != PlanId.FREE
+    fun canWatchParty(planId: PlanId, planExpiresAt: Long, now: Long): Boolean =
+        resolvePlan(planId, planExpiresAt, now).id != PlanId.FREE
 
-    fun profilesLimit(state: AppState): Int = currentPlan(state).profilesLimit
+    fun canWatchParty(state: AppState): Boolean =
+        canWatchParty(state.planId, state.planExpiresAt, System.currentTimeMillis())
+
+    fun profilesLimit(planId: PlanId, planExpiresAt: Long, now: Long): Int =
+        resolvePlan(planId, planExpiresAt, now).profilesLimit
+
+    fun profilesLimit(state: AppState): Int =
+        profilesLimit(state.planId, state.planExpiresAt, System.currentTimeMillis())
 
     /** Effective price after admin override and an applied promo discount. */
     fun priceFor(state: AppState, planId: PlanId): Int {

@@ -1,6 +1,7 @@
 package com.gyan.r2pro.ui
 
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.produceState
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.gyan.r2pro.data.Availability
 import com.gyan.r2pro.data.TitleItem
 import com.gyan.r2pro.data.WatchProgress
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,6 +85,84 @@ private val palettes = listOf(
     Palette(listOf(Color(0xFF2E2A4A), Color(0xFF12101F), Color(0xFF050609)), Color(0xFFD6BCFA), Color(0xFF0A0914))
 )
 
+
+/**
+ * Normalized (0..1) poster geometry for one seed, computed once and
+ * remembered. Previously every Canvas draw re-ran Random and rebuilt all
+ * star/building/window coordinates, which made scrolling rails redraw
+ * hundreds of computed points per poster per frame.
+ */
+private class ArtGeometry(seed: Int, scene: Int) {
+    // x, y, radius, alpha per star (fractions of width/height)
+    val stars: FloatArray
+    val moonFx: Float
+    val moonFy: Float
+    // Scene payloads; only the active scene's list is filled.
+    val ridges: List<List<Offset>> = mutableListOf()
+    val buildings: List<FloatArray> = mutableListOf() // x, w, h fractions
+    val windows: List<Offset> = mutableListOf()       // x, y fractions
+    val spires: List<FloatArray> = mutableListOf()    // x, w, h fractions
+
+    init {
+        val rnd = Random(seed * 7919)
+        stars = FloatArray(46 * 4)
+        for (i in 0 until 46) {
+            stars[i * 4] = rnd.nextFloat()
+            stars[i * 4 + 1] = rnd.nextFloat() * 0.55f
+            stars[i * 4 + 2] = 0.8f + rnd.nextFloat() * 1.8f
+            stars[i * 4 + 3] = 0.25f + rnd.nextFloat() * 0.55f
+        }
+        moonFx = 0.22f + rnd.nextFloat() * 0.56f
+        moonFy = 0.16f + rnd.nextFloat() * 0.14f
+        when (scene) {
+            0 -> {
+                val out = ridges as MutableList<List<Offset>>
+                listOf(0.62f, 0.76f).forEach { top ->
+                    val pts = mutableListOf<Offset>()
+                    var x = 0f
+                    while (x < 1f) {
+                        pts += Offset(x + 0.09f, top - rnd.nextFloat() * 0.16f)
+                        pts += Offset(x + 0.18f, top + rnd.nextFloat() * 0.05f)
+                        x += 0.18f
+                    }
+                    out += pts
+                }
+            }
+            1 -> {
+                val outB = buildings as MutableList<FloatArray>
+                val outW = windows as MutableList<Offset>
+                var x = -0.02f
+                while (x < 1f) {
+                    val bw = 0.10f + rnd.nextFloat() * 0.10f
+                    val bh = 0.22f + rnd.nextFloat() * 0.34f
+                    outB += floatArrayOf(x, bw, bh)
+                    var wy = 0.98f - bh + 0.03f
+                    while (wy < 0.98f - 0.03f) {
+                        var wx = x + bw * 0.18f
+                        while (wx < x + bw * 0.85f) {
+                            if (rnd.nextFloat() > 0.45f) outW += Offset(wx, wy)
+                            wx += bw * 0.24f
+                        }
+                        wy += 0.045f
+                    }
+                    x += bw + 0.015f
+                }
+            }
+            3 -> {
+                val out = spires as MutableList<FloatArray>
+                var x = 0.04f
+                while (x < 0.95f) {
+                    val tw = 0.07f + rnd.nextFloat() * 0.06f
+                    val th = 0.30f + rnd.nextFloat() * 0.38f
+                    out += floatArrayOf(x, tw, th)
+                    x += tw + (0.05f + rnd.nextFloat() * 0.08f)
+                }
+            }
+            else -> Unit // waves are a closed-form sine, nothing to store
+        }
+    }
+}
+
 @Composable
 fun TitleArtwork(
     item: TitleItem,
@@ -90,32 +171,37 @@ fun TitleArtwork(
     cornerRadius: Int = 18,
     preferBackdrop: Boolean = false
 ) {
-    val palette = palettes[item.artSeed % palettes.size]
-    val scene = item.artSeed % 4
+    // mod(), not %: a negative artSeed (bad import / admin data) made the
+    // palette index negative and crashed composition.
+    val palette = palettes[item.artSeed.mod(palettes.size)]
+    val scene = item.artSeed.mod(4)
+    val geometry = remember(item.artSeed, scene) { ArtGeometry(item.artSeed, scene) }
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius.dp))
-            .border(1.dp, R2.GlassBorder, RoundedCornerShape(cornerRadius.dp))
+            .clip(shape)
+            .border(1.dp, R2.GlassBorder, shape)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val rnd = Random(item.artSeed * 7919)
 
             // Night sky
             drawRect(Brush.verticalGradient(palette.sky, startY = 0f, endY = h))
 
-            // Stars
-            repeat(46) {
-                val x = rnd.nextFloat() * w
-                val y = rnd.nextFloat() * h * 0.55f
-                val r = 0.8f + rnd.nextFloat() * 1.8f
-                drawCircle(Color.White.copy(alpha = 0.25f + rnd.nextFloat() * 0.55f), r, Offset(x, y))
+            // Stars (precomputed normalized geometry)
+            val stars = geometry.stars
+            for (i in 0 until 46) {
+                drawCircle(
+                    Color.White.copy(alpha = stars[i * 4 + 3]),
+                    stars[i * 4 + 2],
+                    Offset(stars[i * 4] * w, stars[i * 4 + 1] * h)
+                )
             }
 
             // Moon + halo
-            val moonX = w * (0.22f + rnd.nextFloat() * 0.56f)
-            val moonY = h * (0.16f + rnd.nextFloat() * 0.14f)
+            val moonX = w * geometry.moonFx
+            val moonY = h * geometry.moonFy
             val moonR = w * 0.11f
             drawCircle(
                 Brush.radialGradient(
@@ -143,45 +229,33 @@ fun TitleArtwork(
             val base = h * 0.98f
             when (scene) {
                 0 -> { // Mountain ridges, two depths
-                    listOf(0.62f to 0.55f, 0.76f to 1f).forEach { (top, alpha) ->
+                    geometry.ridges.forEachIndexed { layer, points ->
                         val path = Path().apply {
                             moveTo(0f, base)
-                            var x = 0f
-                            while (x < w) {
-                                val peakY = h * top - rnd.nextFloat() * h * 0.16f
-                                lineTo(x + w * 0.09f, peakY)
-                                lineTo(x + w * 0.18f, h * top + rnd.nextFloat() * h * 0.05f)
-                                x += w * 0.18f
-                            }
+                            points.forEach { lineTo(it.x * w, it.y * h) }
                             lineTo(w, base)
                             close()
                         }
-                        drawPath(path, palette.silhouette.copy(alpha = alpha))
+                        drawPath(
+                            path,
+                            palette.silhouette.copy(alpha = if (layer == 0) 0.55f else 1f)
+                        )
                     }
                 }
                 1 -> { // City skyline with lit windows
-                    var x = -w * 0.02f
-                    while (x < w) {
-                        val bw = w * (0.10f + rnd.nextFloat() * 0.10f)
-                        val bh = h * (0.22f + rnd.nextFloat() * 0.34f)
-                        drawRect(palette.silhouette, Offset(x, base - bh), androidx.compose.ui.geometry.Size(bw, bh))
-                        // windows
-                        var wy = base - bh + h * 0.03f
-                        while (wy < base - h * 0.03f) {
-                            var wx = x + bw * 0.18f
-                            while (wx < x + bw * 0.85f) {
-                                if (rnd.nextFloat() > 0.45f) {
-                                    drawRect(
-                                        palette.glow.copy(alpha = 0.75f),
-                                        Offset(wx, wy),
-                                        androidx.compose.ui.geometry.Size(w * 0.012f, h * 0.012f)
-                                    )
-                                }
-                                wx += bw * 0.24f
-                            }
-                            wy += h * 0.045f
-                        }
-                        x += bw + w * 0.015f
+                    geometry.buildings.forEach { b ->
+                        drawRect(
+                            palette.silhouette,
+                            Offset(b[0] * w, base - b[2] * h),
+                            androidx.compose.ui.geometry.Size(b[1] * w, b[2] * h)
+                        )
+                    }
+                    geometry.windows.forEach { win ->
+                        drawRect(
+                            palette.glow.copy(alpha = 0.75f),
+                            Offset(win.x * w, win.y * h),
+                            androidx.compose.ui.geometry.Size(w * 0.012f, h * 0.012f)
+                        )
                     }
                 }
                 2 -> { // Ocean waves
@@ -211,10 +285,10 @@ fun TitleArtwork(
                     )
                 }
                 else -> { // Spires / towers
-                    var x = w * 0.04f
-                    while (x < w * 0.95f) {
-                        val tw = w * (0.07f + rnd.nextFloat() * 0.06f)
-                        val th = h * (0.30f + rnd.nextFloat() * 0.38f)
+                    geometry.spires.forEach { sp ->
+                        val x = sp[0] * w
+                        val tw = sp[1] * w
+                        val th = sp[2] * h
                         val path = Path().apply {
                             moveTo(x, base)
                             lineTo(x, base - th)
@@ -224,8 +298,10 @@ fun TitleArtwork(
                             close()
                         }
                         drawPath(path, palette.silhouette)
-                        drawCircle(palette.glow.copy(alpha = 0.9f), w * 0.012f, Offset(x + tw / 2f, base - th * 0.72f))
-                        x += tw + w * (0.05f + rnd.nextFloat() * 0.08f)
+                        drawCircle(
+                            palette.glow.copy(alpha = 0.9f), w * 0.012f,
+                            Offset(x + tw / 2f, base - th * 0.72f)
+                        )
                     }
                 }
             }
@@ -289,7 +365,7 @@ fun PosterCard(
     Column(
         modifier = modifier
             .width(width.dp)
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 contentDescription = "${item.title}, ${item.type.label}, " +
                     "rated ${item.rating}, ${item.year}, age ${item.ageRating}"
             }
@@ -297,6 +373,7 @@ fun PosterCard(
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick
             )
@@ -361,11 +438,11 @@ fun ContinueCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(46.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(Color(0x59000000))
                         .border(1.dp, R2.GlassBorder, CircleShape)
-                        .clickable { onPlay() },
+                        .clickable(role = Role.Button) { onPlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "Resume ${item.title}", tint = Color.White, modifier = Modifier.size(26.dp))
@@ -395,7 +472,13 @@ fun ContinueCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress.fraction)
+                            .fillMaxWidth(
+                                // Guard NaN / out-of-range fractions from
+                                // corrupt saved progress: fillMaxWidth(NaN)
+                                // crashes layout.
+                                if (progress.fraction.isNaN()) 0f
+                                else progress.fraction.coerceIn(0f, 1f)
+                            )
                             .height(4.dp)
                             .clip(RoundedCornerShape(50))
                             .background(R2.Accent)
@@ -447,7 +530,7 @@ fun AvailabilityBadge(availability: Availability, modifier: Modifier = Modifier)
     }
     Text(
         text = availability.label.uppercase(),
-        color = fg, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        color = fg, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg.copy(alpha = 0.88f))
@@ -456,21 +539,79 @@ fun AvailabilityBadge(availability: Availability, modifier: Modifier = Modifier)
     )
 }
 
-private val posterMemoryCache = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+/**
+ * Bounded poster cache. The old unbounded, unsynchronized HashMap grew
+ * forever with full-size bitmaps (OOM risk on long sessions) and was
+ * mutated from IO threads while the main thread read it.
+ */
+private val posterMemoryCache =
+    object : LinkedHashMap<String, androidx.compose.ui.graphics.ImageBitmap>(
+        48, 0.75f, true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, androidx.compose.ui.graphics.ImageBitmap>
+        ): Boolean = size > 48
+    }
+
+private fun cachedPoster(url: String) =
+    synchronized(posterMemoryCache) { posterMemoryCache[url] }
+
+private fun storePoster(url: String, bitmap: androidx.compose.ui.graphics.ImageBitmap) {
+    synchronized(posterMemoryCache) { posterMemoryCache[url] = bitmap }
+}
+
+/** Downloads + downsamples a poster; null on any failure (procedural art shows). */
+private fun fetchPoster(url: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (!url.startsWith("https://")) return null
+    var connection: HttpURLConnection? = null
+    return runCatching {
+        connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            instanceFollowRedirects = true
+        }
+        if (connection!!.responseCode !in 200..299) return null
+        // Cap the payload so a hostile/huge image cannot OOM the app:
+        // read at most 8 MB + 1 byte and reject anything larger.
+        val bytes = connection!!.inputStream.use { input ->
+            val buffer = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > 8 * 1024 * 1024) return null
+                out.write(buffer, 0, read)
+            }
+            out.toByteArray()
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= 360 &&
+            bounds.outHeight / (sample * 2) >= 540
+        ) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+    }.getOrNull().also { connection?.disconnect() }
+}
 
 /** Minimal remote poster loader (no extra dependency); procedural art is the fallback. */
 @Composable
 private fun RemotePosterImage(url: String, title: String) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = posterMemoryCache[url], key1 = url
+        initialValue = cachedPoster(url), key1 = url
     ) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    URL(url).openStream().use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                }.getOrNull()?.also { posterMemoryCache[url] = it }
+            value = cachedPoster(url) ?: withContext(Dispatchers.IO) {
+                fetchPoster(url)?.also { storePoster(url, it) }
             }
         }
     }

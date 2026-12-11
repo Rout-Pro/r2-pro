@@ -1,6 +1,8 @@
 package com.gyan.r2pro.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +28,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +39,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.data.Availability
 import com.gyan.r2pro.data.TitleItem
 import com.gyan.r2pro.data.WatchProgress
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -73,7 +83,8 @@ fun TitleArtwork(
     item: TitleItem,
     modifier: Modifier = Modifier,
     showTitle: Boolean = true,
-    cornerRadius: Int = 18
+    cornerRadius: Int = 18,
+    preferBackdrop: Boolean = false
 ) {
     val palette = palettes[item.artSeed % palettes.size]
     val scene = item.artSeed % 4
@@ -224,6 +235,12 @@ fun TitleArtwork(
             )
         }
 
+        // Remote metadata artwork (TMDB/AniList) overlays procedural art.
+        val remoteUrl = if (preferBackdrop) item.backdropUrl ?: item.posterUrl else item.posterUrl
+        if (!remoteUrl.isNullOrBlank()) {
+            RemotePosterImage(remoteUrl, item.title)
+        }
+
         if (showTitle) {
             Column(
                 modifier = Modifier
@@ -274,6 +291,12 @@ fun PosterCard(
                 .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
         ) {
             TitleArtwork(item, modifier = Modifier.fillMaxSize())
+            if (item.availability != Availability.SAMPLE_PREVIEW) {
+                AvailabilityBadge(
+                    item.availability,
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -388,4 +411,53 @@ fun PosterRail(
         }
     }
     Spacer(Modifier.height(26.dp))
+}
+
+/** Honest availability badge (Stage 4): metadata never implies streaming. */
+@Composable
+fun AvailabilityBadge(availability: Availability, modifier: Modifier = Modifier) {
+    val (bg, fg) = when (availability) {
+        Availability.LICENSED_AVAILABLE -> Color(0xFF1E4634) to Color(0xFF9AE6B4)
+        Availability.COMING_SOON -> Color(0xFF4A3A14) to Color(0xFFFFD479)
+        Availability.UNAVAILABLE -> Color(0xFF4A1E24) to Color(0xFFFF9E9E)
+        Availability.METADATA_ONLY -> Color(0xFF232B3A) to Color(0xFFB8C6DB)
+        Availability.SAMPLE_PREVIEW -> Color(0xFF2A2A33) to Color(0xFFD8DCE6)
+    }
+    Text(
+        text = availability.label.uppercase(),
+        color = fg, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg.copy(alpha = 0.88f))
+            .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+}
+
+private val posterMemoryCache = mutableMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+/** Minimal remote poster loader (no extra dependency); procedural art is the fallback. */
+@Composable
+private fun RemotePosterImage(url: String, title: String) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = posterMemoryCache[url], key1 = url
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    URL(url).openStream().use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                }.getOrNull()?.also { posterMemoryCache[url] = it }
+            }
+        }
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it,
+            contentDescription = title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }

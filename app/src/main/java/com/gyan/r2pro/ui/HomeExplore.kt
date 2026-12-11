@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -39,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,10 +51,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.data.AniListClient
 import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.BackendConfig
+import com.gyan.r2pro.data.HomeSection
+import com.gyan.r2pro.data.TmdbClient
 import com.gyan.r2pro.data.Catalog
 import com.gyan.r2pro.data.ContentType
 import com.gyan.r2pro.data.TitleItem
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // HOME
@@ -69,10 +74,14 @@ fun HomeScreen(
     onProfile: () -> Unit,
     onExplore: () -> Unit
 ) {
-    val titles = Catalog.titles
-    val featuredPool = remember { titles.sortedByDescending { it.popularity }.take(3) }
+    val titles = state.publishedTitles
+    val featuredPool = remember(titles) {
+        val flagged = titles.filter { it.featured }
+        (flagged + titles.sortedByDescending { it.popularity })
+            .distinctBy { it.id }.take(3)
+    }
     var featuredIndex by remember { mutableIntStateOf(0) }
-    val featured = featuredPool[featuredIndex]
+    val featured = featuredPool.getOrNull(featuredIndex) ?: featuredPool.firstOrNull()
 
     val continueWatching = state.progress.values
         .sortedByDescending { it.updatedAt }
@@ -113,7 +122,7 @@ fun HomeScreen(
             }
         }
 
-        item {
+        if (featured != null) item {
             // Featured floating glass panel
             GlassCard(
                 modifier = Modifier
@@ -130,7 +139,8 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 10f),
                             showTitle = false,
-                            cornerRadius = 0
+                            cornerRadius = 0,
+                            preferBackdrop = true
                         )
                         Box(
                             modifier = Modifier
@@ -148,9 +158,11 @@ fun HomeScreen(
                             icon = Icons.Filled.PlayArrow,
                             contentDescription = "Play ${featured.title}",
                             onClick = {
-                                val ep = state.progressFor(featured.id)?.episodeNumber
-                                    ?: if (featured.isEpisodic) 1 else 0
-                                onPlay(featured, ep)
+                                if (featured.playable) {
+                                    val ep = state.progressFor(featured.id)?.episodeNumber
+                                        ?: if (featured.isEpisodic) 1 else 0
+                                    onPlay(featured, ep)
+                                } else onOpen(featured)
                             },
                             size = 64.dp, iconSize = 32.dp, filled = true,
                             modifier = Modifier.align(Alignment.Center)
@@ -182,6 +194,8 @@ fun HomeScreen(
                                 size = 13
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        AvailabilityBadge(featured.availability)
                         Spacer(Modifier.height(10.dp))
                         Text(
                             featured.description, color = R2.TextSecondary, fontSize = 14.sp,
@@ -190,13 +204,16 @@ fun HomeScreen(
                         Spacer(Modifier.height(16.dp))
                         Row {
                             GlassButton(
-                                text = "Watch Now",
+                                text = if (featured.playable) "Watch Now"
+                                    else featured.playBlockedReason ?: "Unavailable",
                                 icon = Icons.Filled.PlayArrow,
-                                filled = true,
+                                filled = featured.playable,
                                 onClick = {
-                                    val ep = state.progressFor(featured.id)?.episodeNumber
-                                        ?: if (featured.isEpisodic) 1 else 0
-                                    onPlay(featured, ep)
+                                    if (featured.playable) {
+                                        val ep = state.progressFor(featured.id)?.episodeNumber
+                                            ?: if (featured.isEpisodic) 1 else 0
+                                        onPlay(featured, ep)
+                                    } else onOpen(featured)
                                 }
                             )
                             Spacer(Modifier.width(10.dp))
@@ -247,46 +264,52 @@ fun HomeScreen(
         }
 
         item {
-            PosterRail(
-                "Trending Movies",
-                titles.filter { it.type == ContentType.MOVIE }.sortedByDescending { it.popularity },
-                onOpen, onSeeAll = onExplore
-            )
-            PosterRail(
-                "Popular Anime",
-                titles.filter { it.type == ContentType.ANIME }.sortedByDescending { it.popularity },
-                onOpen, onSeeAll = onExplore
-            )
-            PosterRail(
-                "Recently Added",
-                titles.sortedBy { it.addedDaysAgo }.take(10),
-                onOpen, onSeeAll = onExplore
-            )
-            PosterRail(
-                "Popular Series",
-                titles.filter { it.type == ContentType.SERIES }.sortedByDescending { it.popularity },
-                onOpen, onSeeAll = onExplore
-            )
-            PosterRail(
-                "Top Rated",
-                titles.sortedByDescending { it.rating }.take(10),
-                onOpen, onSeeAll = onExplore
-            )
-            if (state.personalizedRows) {
-                val favGenres = state.favorites
-                    .mapNotNull { id -> titles.firstOrNull { it.id == id } }
-                    .flatMap { it.genres }.toSet()
-                val recommended = titles
-                    .filter { it.id !in state.favorites }
-                    .sortedByDescending { item ->
-                        item.genres.count { g -> g in favGenres } * 20 + item.popularity
+            state.homeSectionOrder
+                .filter { it in state.homeSectionsEnabled }
+                .forEach { section ->
+                    when (section) {
+                        HomeSection.TRENDING_MOVIES -> PosterRail(
+                            section.label,
+                            titles.filter { it.type == ContentType.MOVIE }.sortedByDescending { it.popularity },
+                            onOpen, onSeeAll = onExplore
+                        )
+                        HomeSection.POPULAR_ANIME -> PosterRail(
+                            section.label,
+                            titles.filter { it.type == ContentType.ANIME }.sortedByDescending { it.popularity },
+                            onOpen, onSeeAll = onExplore
+                        )
+                        HomeSection.RECENTLY_ADDED -> PosterRail(
+                            section.label,
+                            titles.sortedBy { it.addedDaysAgo }.take(10),
+                            onOpen, onSeeAll = onExplore
+                        )
+                        HomeSection.POPULAR_SERIES -> PosterRail(
+                            section.label,
+                            titles.filter { it.type == ContentType.SERIES }.sortedByDescending { it.popularity },
+                            onOpen, onSeeAll = onExplore
+                        )
+                        HomeSection.TOP_RATED -> PosterRail(
+                            section.label,
+                            titles.sortedByDescending { it.rating }.take(10),
+                            onOpen, onSeeAll = onExplore
+                        )
+                        HomeSection.RECOMMENDED -> if (state.personalizedRows) {
+                            val favGenres = state.favorites
+                                .mapNotNull { id -> titles.firstOrNull { it.id == id } }
+                                .flatMap { it.genres }.toSet()
+                            val recommended = titles
+                                .filter { it.id !in state.favorites }
+                                .sortedByDescending { item ->
+                                    item.genres.count { g -> g in favGenres } * 20 + item.popularity
+                                }
+                                .take(10)
+                            PosterRail(section.label, recommended, onOpen, onSeeAll = onExplore)
+                        }
+                        HomeSection.RECENTLY_WATCHED -> if (recentlyWatched.isNotEmpty()) {
+                            PosterRail(section.label, recentlyWatched, onOpen)
+                        }
                     }
-                    .take(10)
-                PosterRail("Recommended For You", recommended, onOpen, onSeeAll = onExplore)
-            }
-            if (recentlyWatched.isNotEmpty()) {
-                PosterRail("Recently Watched", recentlyWatched, onOpen)
-            }
+                }
         }
     }
 }
@@ -315,7 +338,7 @@ fun ExploreScreen(
     val filtersActive = typeFilter != null || genreFilter != null || yearFilter != null ||
         languageFilter != null || minRating > 0.0 || animeKind != null
 
-    val results = Catalog.titles.filter { item ->
+    val results = state.publishedTitles.filter { item ->
         (typeFilter == null || item.type == typeFilter) &&
             (genreFilter == null || genreFilter in item.genres) &&
             (yearFilter == null || item.year >= yearFilter!!) &&
@@ -360,7 +383,7 @@ fun ExploreScreen(
             // Genre selector
             ChipRow {
                 GlassChip("All Genres", genreFilter == null, { genreFilter = null })
-                Catalog.genres.forEach { g ->
+                state.genres.forEach { g ->
                     GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
                 }
             }
@@ -389,6 +412,8 @@ fun ExploreScreen(
             Spacer(Modifier.height(22.dp))
         }
 
+        item { MetadataSourcesPanel(state = state, onOpen = onOpen) }
+
         if (filtersActive) {
             item {
                 SectionHeader("${results.size} result${if (results.size == 1) "" else "s"}")
@@ -415,8 +440,8 @@ fun ExploreScreen(
             }
         } else {
             item {
-                val movies = Catalog.titles.filter { it.type == ContentType.MOVIE }
-                val anime = Catalog.titles.filter { it.type == ContentType.ANIME }
+                val movies = state.publishedTitles.filter { it.type == ContentType.MOVIE }
+                val anime = state.publishedTitles.filter { it.type == ContentType.ANIME }
                 Text(
                     "MOVIES", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
@@ -430,7 +455,7 @@ fun ExploreScreen(
                     .forEach { genre ->
                         PosterRail(
                             genre,
-                            Catalog.titles.filter { genre in it.genres }.sortedByDescending { it.popularity },
+                            state.publishedTitles.filter { genre in it.genres }.sortedByDescending { it.popularity },
                             onOpen
                         )
                     }
@@ -476,7 +501,7 @@ fun SearchScreen(
     var query by remember { mutableStateOf("") }
     var genreFilter by remember { mutableStateOf<String?>(null) }
 
-    val results = Catalog.titles.filter { item ->
+    val results = state.publishedTitles.filter { item ->
         val q = query.trim()
         val matchesQuery = q.isEmpty() ||
             item.title.contains(q, ignoreCase = true) ||
@@ -542,7 +567,7 @@ fun SearchScreen(
 
             ChipRow {
                 GlassChip("All Genres", genreFilter == null, { genreFilter = null })
-                Catalog.genres.forEach { g ->
+                state.genres.forEach { g ->
                     GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
                 }
             }
@@ -597,7 +622,7 @@ fun SearchScreen(
                 Spacer(Modifier.height(26.dp))
                 PosterRail(
                     "Trending Now",
-                    Catalog.titles.sortedByDescending { it.popularity }.take(10),
+                    state.publishedTitles.sortedByDescending { it.popularity }.take(10),
                     onOpen
                 )
             }
@@ -633,5 +658,80 @@ fun SearchScreen(
                 Spacer(Modifier.height(20.dp))
             }
         }
+    }
+}
+
+/**
+ * Stage 4 metadata sources. AniList is live (public GraphQL, no key);
+ * TMDB activates when a key is configured. Results are METADATA ONLY —
+ * opening one never implies a licensed stream exists.
+ */
+@Composable
+private fun MetadataSourcesPanel(state: AppState, onOpen: (TitleItem) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<TitleItem>>(emptyList()) }
+    var sourceLabel by remember { mutableStateOf("") }
+
+    fun load(label: String, block: suspend () -> List<TitleItem>) {
+        loading = true
+        error = null
+        scope.launch {
+            runCatching { block() }
+                .onSuccess { items ->
+                    results = items
+                    sourceLabel = label
+                    state.registerTransient(items)
+                }
+                .onFailure { error = it.message ?: "Metadata request failed" }
+            loading = false
+        }
+    }
+
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text("Metadata Sources", color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "AniList: live anime metadata (no key needed). " +
+                        "TMDB: ${BackendConfig.tmdbStatus}" +
+                        if (BackendConfig.tmdbConfigured) "." else " — add a TMDB API key to enable movie/TV metadata."
+                )
+                Spacer(Modifier.height(4.dp))
+                MetaText(
+                    "Metadata only — a poster here never means licensed video is available.",
+                    color = R2.TextMuted
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = if (loading) "Loading..." else "AniList Trending",
+                        onClick = {
+                            if (!loading) load("AniList Trending Anime") {
+                                AniListClient.trendingAnime(state.metadataCache)
+                            }
+                        }
+                    )
+                    GlassButton(
+                        text = "TMDB Trending",
+                        onClick = {
+                            if (!loading) load("TMDB Trending") {
+                                TmdbClient.trending(state.metadataCache)
+                            }
+                        }
+                    )
+                }
+                error?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(it, color = Color(0xFFFF9E9E), fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+    }
+    if (results.isNotEmpty()) {
+        PosterRail(sourceLabel, results, onOpen)
     }
 }

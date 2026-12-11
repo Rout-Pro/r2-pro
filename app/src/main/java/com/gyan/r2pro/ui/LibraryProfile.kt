@@ -1,5 +1,10 @@
 package com.gyan.r2pro.ui
 
+import androidx.compose.ui.res.stringResource
+import com.gyan.r2pro.R
+import com.gyan.r2pro.data.AppLanguages
+import com.gyan.r2pro.data.Regions
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +27,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -35,7 +46,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -60,6 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.gyan.r2pro.data.AdminRole
 import com.gyan.r2pro.data.AppState
 import com.gyan.r2pro.data.SupabaseClient
@@ -80,7 +91,9 @@ import kotlinx.coroutines.launch
 fun MyListScreen(
     state: AppState,
     onOpen: (TitleItem) -> Unit,
-    onPlay: (TitleItem, Int) -> Unit
+    onPlay: (TitleItem, Int) -> Unit,
+    onDownloads: () -> Unit = {},
+    onCommunity: () -> Unit = {}
 ) {
     val byId = { id: String -> state.findTitle(id) }
     val watchlist = state.myList.mapNotNull(byId)
@@ -101,10 +114,10 @@ fun MyListScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Text("My List", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.my_list_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Everything you saved, in one glass shelf.",
+                    stringResource(R.string.my_list_subtitle),
                     color = R2.TextSecondary, fontSize = 13.sp
                 )
             }
@@ -117,6 +130,106 @@ fun MyListScreen(
                     "Your list is empty",
                     "Tap \"Add to My List\" on any movie, anime or series and it will live here."
                 )
+            }
+        }
+
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                // Stage 12 downloads entry + Stage 11 collections.
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = stringResource(R.string.profile_downloads),
+                        icon = Icons.Filled.Download,
+                        onClick = onDownloads,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.profile_community),
+                        icon = Icons.Filled.Groups,
+                        onClick = onCommunity,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(22.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.CollectionsBookmark, contentDescription = null,
+                        tint = R2.TextPrimary, modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Collections", color = R2.TextPrimary, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                    )
+                    var showCreateCollection by remember { mutableStateOf(false) }
+                    GlassButton(
+                        text = "New",
+                        icon = Icons.Filled.Add,
+                        onClick = { showCreateCollection = true }
+                    )
+                    if (showCreateCollection) {
+                        var collectionName by remember { mutableStateOf("") }
+                        var collectionError by remember { mutableStateOf<String?>(null) }
+                        Dialog(onDismissRequest = { showCreateCollection = false }) {
+                            GlassCard(
+                                cornerRadius = 26.dp, strong = true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(20.dp)) {
+                                    Text(
+                                        "New Collection", color = R2.TextPrimary,
+                                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    MetaText(
+                                        "Starts with your My List titles. Share it " +
+                                            "with a code from Community."
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    GlassTextField(
+                                        value = collectionName,
+                                        onValueChange = { collectionName = it },
+                                        label = "Collection name"
+                                    )
+                                    collectionError?.let { error ->
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            error, color = Color(0xFFFF9D9D),
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.height(16.dp))
+                                    GlassButton(
+                                        text = "Create Collection",
+                                        filled = true,
+                                        onClick = {
+                                            val error = state.createCollection(
+                                                collectionName, state.myList
+                                            )
+                                            if (error == null) {
+                                                showCreateCollection = false
+                                            } else collectionError = error
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (state.collections.isEmpty()) {
+                    MetaText(
+                        "No collections yet. Create one from My List and share " +
+                            "it with friends using a share code."
+                    )
+                } else {
+                    state.collections.forEach { collection ->
+                        CollectionRow(collection, state, onOpen)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
 
@@ -196,7 +309,10 @@ fun ProfileScreen(
     onOpen: (TitleItem) -> Unit,
     onSignOut: () -> Unit,
     onAdmin: () -> Unit = {},
-    onMembership: () -> Unit = {}
+    onMembership: () -> Unit = {},
+    onCommunity: () -> Unit = {},
+    onDownloads: () -> Unit = {},
+    onProfiles: () -> Unit = {}
 ) {
     val historyItems = state.history.mapNotNull { h ->
         state.findTitle(h.titleId)?.let { it to h }
@@ -215,7 +331,7 @@ fun ProfileScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Text("Profile", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.profile_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(18.dp))
 
                 // Account card
@@ -224,12 +340,17 @@ fun ProfileScreen(
                         modifier = Modifier.padding(20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassAvatar("Gyan", size = 64.dp)
+                        GlassAvatar(state.activeProfile.name, size = 64.dp, seed = state.avatarSeed)
                         Spacer(Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Gyan", color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(state.activeProfile.name, color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(3.dp))
-                            MetaText(state.accountEmail ?: "R2 PRO Member • Local profile", size = 13)
+                            MetaText(
+                                state.accountEmail
+                                    ?: "@${state.username} • ${state.activeProfile.ageCapLabel}" +
+                                        if (state.activeProfile.isChild) " • Child profile" else "",
+                                size = 13
+                            )
                             Spacer(Modifier.height(3.dp))
                             MetaText(
                                 "Supabase: ${BackendConfig.supabaseStatus} • ${state.lastSyncStatus}",
@@ -243,6 +364,53 @@ fun ProfileScreen(
                                 .background(R2.Accent)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                // Stage 11/12 entry points. Community is hidden for child
+                // profiles (parental restriction).
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!state.activeProfile.isChild) {
+                        GlassButton(
+                            text = stringResource(R.string.profile_community),
+                            icon = Icons.Filled.Groups,
+                            onClick = onCommunity,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    GlassButton(
+                        text = stringResource(R.string.profile_downloads),
+                        icon = Icons.Filled.Download,
+                        onClick = onDownloads,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = stringResource(R.string.profile_profiles),
+                        icon = Icons.Filled.SwitchAccount,
+                        onClick = onProfiles,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (state.activeProfile.isChild) {
+                    Spacer(Modifier.height(14.dp))
+                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.ChildCare, contentDescription = null,
+                                tint = Color(0xFFFFD479), modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            MetaText(
+                                "Child profile: only titles up to " +
+                                    "${state.activeProfile.ageCapLabel} are shown. " +
+                                    "Membership, Community and Admin are restricted; " +
+                                    "a parent PIN is needed to switch profiles.",
+                                size = 12
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -279,10 +447,14 @@ fun ProfileScreen(
                         }
                         Spacer(Modifier.height(14.dp))
                         GlassButton(
-                            text = "View Plans",
+                            text = if (state.activeProfile.isChild) {
+                                "Restricted on Child Profile"
+                            } else stringResource(R.string.membership_view_plans),
                             icon = Icons.Filled.WorkspacePremium,
-                            filled = true,
-                            onClick = onMembership,
+                            filled = !state.activeProfile.isChild,
+                            onClick = {
+                                if (!state.activeProfile.isChild) onMembership()
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -309,7 +481,8 @@ fun ProfileScreen(
                                 )
                             }
                             Switch(
-                                checked = state.adminMode,
+                                checked = state.adminMode && !state.activeProfile.isChild,
+                                enabled = !state.activeProfile.isChild,
                                 onCheckedChange = {
                                     state.adminMode = it
                                     state.saveSettings()
@@ -323,7 +496,7 @@ fun ProfileScreen(
                                 )
                             )
                         }
-                        if (state.adminMode) {
+                        if (state.adminMode && !state.activeProfile.isChild) {
                             Spacer(Modifier.height(8.dp))
                             SettingChoiceRow(
                                 icon = Icons.Filled.Person,
@@ -395,7 +568,7 @@ fun ProfileScreen(
 
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text("Preferences", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.profile_preferences), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -442,11 +615,115 @@ fun ProfileScreen(
                             title = "Auto-play Next Episode",
                             checked = state.autoPlayNext
                         ) { state.autoPlayNext = it; state.saveSettings() }
+                        SettingDivider()
+                        // Stage 15: app language (English/Hindi ship;
+                        // more languages structured as coming soon).
+                        var languageNotice by remember { mutableStateOf<String?>(null) }
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Language,
+                            title = stringResource(R.string.settings_app_language),
+                            value = AppLanguages.byCode(state.appLanguage).label,
+                            options = AppLanguages.all.map { language ->
+                                if (language.available) language.label
+                                else "${language.label} (coming soon)"
+                            }
+                        ) { chosen ->
+                            val language = AppLanguages.all.first {
+                                chosen.startsWith(it.label)
+                            }
+                            languageNotice = state.setAppLanguage(language.code)
+                        }
+                        languageNotice?.let { notice ->
+                            Text(
+                                notice,
+                                color = Color(0xFFFFD479), fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = 18.dp, vertical = 8.dp
+                                )
+                            )
+                        }
+                        SettingDivider()
+                        // Stage 15: region / territory filter.
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Language,
+                            title = stringResource(R.string.settings_region),
+                            value = "${Regions.label(state.region)} (${state.region})",
+                            options = Regions.all.map { (code, label) ->
+                                "$label ($code)"
+                            }
+                        ) { chosen ->
+                            val code = chosen.substringAfterLast("(")
+                                .substringBefore(")")
+                            state.setRegion(code)
+                        }
+                        SettingDivider()
+                        SettingChoiceRow(
+                            icon = Icons.Filled.PlayArrow,
+                            title = stringResource(R.string.settings_audio_language),
+                            value = state.audioLanguage,
+                            options = listOf(
+                                "Original", "English", "Hindi", "Japanese"
+                            )
+                        ) { state.audioLanguage = it; state.saveSettings() }
+                        SettingDivider()
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Subtitles,
+                            title = stringResource(R.string.settings_subtitle_size),
+                            value = state.subtitleSize,
+                            options = listOf("Small", "Medium", "Large")
+                        ) { state.setSubtitleSize(it) }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.Subtitles,
+                            title = stringResource(R.string.settings_subtitle_bg),
+                            checked = state.subtitleBackground
+                        ) { state.setSubtitleBackground(it) }
+                        SettingDivider()
+                        SettingChoiceRow(
+                            icon = Icons.Filled.Download,
+                            title = stringResource(R.string.settings_download_quality),
+                            value = state.downloadQuality,
+                            options = listOf("1080p", "720p", "480p", "360p")
+                        ) { chosen ->
+                            qualityNotice = if (
+                                EntitlementManager.canUseQuality(state, chosen)
+                            ) {
+                                state.setDownloadQuality(chosen)
+                                null
+                            } else {
+                                EntitlementManager.qualityGateMessage(state, chosen)
+                            }
+                        }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.Download,
+                            title = stringResource(R.string.settings_wifi_only),
+                            checked = state.wifiOnlyDownloads
+                        ) { state.setWifiOnlyDownloads(it) }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.HighQuality,
+                            title = stringResource(R.string.settings_data_saver),
+                            checked = state.dataSaver
+                        ) { state.setDataSaver(it) }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.AutoAwesome,
+                            title = stringResource(R.string.settings_reduced_motion),
+                            checked = state.reducedMotion
+                        ) { state.setReducedMotion(it) }
+                        SettingDivider()
+                        SettingToggleRow(
+                            icon = Icons.Filled.Info,
+                            title = stringResource(R.string.settings_high_contrast),
+                            checked = state.highContrastText
+                        ) { state.setHighContrastText(it) }
                     }
                 }
 
                 Spacer(Modifier.height(22.dp))
-                Text("Notifications", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.profile_notifications), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -465,7 +742,7 @@ fun ProfileScreen(
                 }
 
                 Spacer(Modifier.height(22.dp))
-                Text("Privacy", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.profile_privacy), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -545,7 +822,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 1.2.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                            "Version 1.3.0. Premium cinematic streaming with a black Liquid Glass interface. " +
                                 "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
                                 "Supabase sync, TMDB metadata, licensed streaming and Razorpay payments " +
                                 "activate when their credentials are configured — nothing pretends to " +
@@ -557,7 +834,7 @@ fun ProfileScreen(
 
                 Spacer(Modifier.height(18.dp))
                 GlassButton(
-                    text = "Sign Out",
+                    text = stringResource(R.string.profile_sign_out),
                     icon = Icons.Filled.Logout,
                     onClick = onSignOut,
                     modifier = Modifier.fillMaxWidth()

@@ -1,5 +1,10 @@
 package com.gyan.r2pro.ui
 
+import androidx.compose.ui.res.stringResource
+import com.gyan.r2pro.R
+import com.gyan.r2pro.data.DownloadStatus
+import com.gyan.r2pro.data.Regions
+
 import android.app.Activity
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -8,6 +13,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.util.Rational
 import android.content.pm.ActivityInfo
+import android.util.TypedValue
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
@@ -94,6 +101,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.gyan.r2pro.data.AppState
 import com.gyan.r2pro.data.TmdbClient
@@ -337,6 +345,149 @@ fun DetailsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(10.dp))
+                // Stage 12 download + Stage 11 collection actions.
+                var downloadNotice by remember(currentItem.id) { mutableStateOf<String?>(null) }
+                val download = state.downloadEngine.recordFor(currentItem.id, resumeEpisode)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = when (download?.status) {
+                            DownloadStatus.COMPLETED -> "Downloaded"
+                            DownloadStatus.DOWNLOADING ->
+                                "Downloading ${(download.fraction * 100).toInt()}%"
+                            DownloadStatus.PAUSED -> "Download Paused"
+                            DownloadStatus.FAILED -> "Retry Download"
+                            else -> stringResource(R.string.details_download)
+                        },
+                        icon = Icons.Filled.Download,
+                        filled = download?.status == DownloadStatus.COMPLETED,
+                        onClick = {
+                            when (download?.status) {
+                                DownloadStatus.COMPLETED ->
+                                    downloadNotice =
+                                        "Saved offline. Play it any time from Downloads."
+                                DownloadStatus.PAUSED, DownloadStatus.FAILED ->
+                                    state.downloadEngine.resume(download.id, state.wifiOnlyDownloads)
+                                DownloadStatus.DOWNLOADING ->
+                                    downloadNotice =
+                                        "Downloading — manage it in Downloads."
+                                else -> {
+                                    val error = state.startDownload(
+                                        currentItem, resumeEpisode
+                                    )
+                                    downloadNotice = error
+                                        ?: "Download started (${state.downloadQuality})."
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    var showCollections by remember(currentItem.id) {
+                        mutableStateOf(false)
+                    }
+                    GlassButton(
+                        text = "Collections",
+                        icon = Icons.Filled.Add,
+                        onClick = { showCollections = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showCollections) {
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = { showCollections = false }
+                        ) {
+                            GlassCard(
+                                cornerRadius = 26.dp, strong = true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(20.dp)) {
+                                    Text(
+                                        "Add to Collection", color = R2.TextPrimary,
+                                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    MetaText(
+                                        "Collections can be shared with a code " +
+                                            "from Community."
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    if (state.collections.isEmpty()) {
+                                        MetaText(
+                                            "No collections yet — create one in " +
+                                                "My List or Community."
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                    }
+                                    state.collections.forEach { collection ->
+                                        val inCollection =
+                                            currentItem.id in collection.titleIds
+                                        GlassButton(
+                                            text = if (inCollection) {
+                                                "${collection.name} (added)"
+                                            } else collection.name,
+                                            icon = if (inCollection) {
+                                                Icons.Filled.Check
+                                            } else Icons.Filled.Add,
+                                            filled = inCollection,
+                                            onClick = {
+                                                state.toggleInCollection(
+                                                    collection.id, currentItem.id
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                    GlassButton(
+                                        text = "Done",
+                                        onClick = { showCollections = false },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                downloadNotice?.let { notice ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        notice, color = Color(0xFFFFD479),
+                        fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+                if (!currentItem.availableInRegion(state.region)) {
+                    Spacer(Modifier.height(8.dp))
+                    MetaText(
+                        "Not available in ${Regions.label(state.region)} yet. " +
+                            "Licensed regions: ${currentItem.regions.joinToString(", ")}.",
+                        color = Color(0xFFFFD479), size = 12
+                    )
+                }
+
+                // Stage 13 trailer slot: structure only, no fake trailers.
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    stringResource(R.string.details_trailer),
+                    color = R2.TextPrimary, fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(12.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        if (currentItem.trailerUrl != null) {
+                            MetaText(
+                                "Licensed trailer attached. Trailer playback " +
+                                    "activates with the streaming provider."
+                            )
+                        } else {
+                            MetaText(
+                                "No trailer yet. Trailers appear here only when " +
+                                    "a licensed trailer asset is attached — " +
+                                    "nothing is faked."
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(28.dp))
                 Text("Cast", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
@@ -459,6 +610,13 @@ fun DetailsScreen(
 
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                ReviewsSection(currentItem, state)
+                Spacer(Modifier.height(28.dp))
+            }
+        }
+
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text("More Details", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
@@ -474,12 +632,18 @@ fun DetailsScreen(
                             DetailRow("Dubbed", if (currentItem.dubbed) "Yes" else "No")
                             DetailRow("Subbed", if (currentItem.subbed) "Yes" else "No")
                         }
+                        DetailRow(
+                            "Regions",
+                            if (currentItem.regions.contains("GLOBAL")) {
+                                "Global"
+                            } else currentItem.regions.joinToString(", ")
+                        )
                         DetailRow("Genres", currentItem.genres.joinToString(", "), last = true)
                     }
                 }
                 Spacer(Modifier.height(28.dp))
             }
-            PosterRail("Similar Titles", state.similarTo(currentItem), onOpen)
+            PosterRail(stringResource(R.string.details_similar), state.similarTo(currentItem), onOpen)
         }
     }
 }
@@ -605,10 +769,44 @@ fun PlayerScreen(
         player.trackSelectionParameters = builder.build()
     }
 
-    // Resolve the playback source (signed URL when configured, else local).
+    // Resolve the playback source: downloaded offline file first, then the
+    // licensed provider (signed URL when configured, else labeled sample).
     LaunchedEffect(item.id, episode) {
         buffering = true
         errorMessage = null
+        // Stage 13: audio/subtitle language preferences -> track selection.
+        val paramsBuilder = player.trackSelectionParameters.buildUpon()
+        when (state.audioLanguage) {
+            "English" -> paramsBuilder.setPreferredAudioLanguage("en")
+            "Hindi" -> paramsBuilder.setPreferredAudioLanguage("hi")
+            "Japanese" -> paramsBuilder.setPreferredAudioLanguage("ja")
+        }
+        when (state.subtitleLanguage) {
+            "English" -> paramsBuilder.setPreferredTextLanguage("en")
+            "Hindi" -> paramsBuilder.setPreferredTextLanguage("hi")
+            "Japanese" -> paramsBuilder.setPreferredTextLanguage("ja")
+            "Off" -> paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        }
+        player.trackSelectionParameters = paramsBuilder.build()
+
+        val offlineFile = state.downloadEngine.completedFile(item.id, episode)
+        if (offlineFile != null) {
+            sourceLabel = "Downloaded • Offline"
+            isSample = false
+            player.setMediaItem(
+                MediaItem.fromUri(android.net.Uri.fromFile(offlineFile))
+            )
+            player.prepare()
+            val savedOffline = state.progressFor(item.id)
+            if (savedOffline != null && savedOffline.episodeNumber == episode &&
+                savedOffline.positionMs > 5_000
+            ) {
+                player.seekTo(savedOffline.positionMs)
+            }
+            player.playWhenReady = true
+            state.recordWatch(item.id, episode)
+            return@LaunchedEffect
+        }
         val resolved = runCatching {
             PlaybackProviders.current().resolve(item, episode, state.authSession?.accessToken)
         }
@@ -757,6 +955,29 @@ fun PlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     setBackgroundColor(android.graphics.Color.BLACK)
+                    // Stage 13 subtitle appearance (size + background).
+                    subtitleView?.let { captions ->
+                        captions.setFixedTextSize(
+                            TypedValue.COMPLEX_UNIT_SP,
+                            when (state.subtitleSize) {
+                                "Small" -> 14f
+                                "Large" -> 22f
+                                else -> 18f
+                            }
+                        )
+                        captions.setStyle(
+                            CaptionStyleCompat(
+                                android.graphics.Color.WHITE,
+                                if (state.subtitleBackground) {
+                                    0xB3000000.toInt()
+                                } else android.graphics.Color.TRANSPARENT,
+                                android.graphics.Color.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                android.graphics.Color.BLACK,
+                                null
+                            )
+                        )
+                    }
                 }
             },
             modifier = Modifier.fillMaxSize()

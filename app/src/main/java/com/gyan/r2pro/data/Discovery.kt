@@ -322,6 +322,21 @@ object SmartSearch {
 // Recommendations
 // ---------------------------------------------------------------------------
 
+/** Pure inputs for recommendation scoring (no Android/AppState dependency). */
+data class RecommendationInput(
+    val titles: List<TitleItem>,
+    val catalog: List<TitleItem>,
+    val favorites: List<String>,
+    val likes: List<String>,
+    val myList: List<String>,
+    val history: List<HistoryEntry>,
+    val notInterested: List<String>,
+    val personalizedRows: Boolean,
+    val language: String,
+    val recResetAt: Long,
+    val now: Long
+)
+
 object RecommendationEngine {
 
     /**
@@ -330,14 +345,14 @@ object RecommendationEngine {
      * Not-interested titles are always excluded. When personalization is
      * off this degrades to plain popularity order.
      */
-    fun recommended(state: AppState, limit: Int = 10): List<TitleItem> {
-        val titles = state.visibleTitles
-        val excluded = state.notInterested.toSet()
-        if (!state.personalizedRows) {
-            return titles.filter { it.id !in excluded }
+    fun recommended(input: RecommendationInput, limit: Int = 10): List<TitleItem> {
+        val excluded = input.notInterested.toSet()
+        if (!input.personalizedRows) {
+            return input.titles.filter { it.id !in excluded }
                 .sortedByDescending { it.popularity }.take(limit)
         }
 
+        val byId = input.catalog.associateBy { it.id }
         val genreAffinity = mutableMapOf<String, Double>()
         val typeAffinity = mutableMapOf<ContentType, Double>()
         fun addSignal(item: TitleItem?, weight: Double) {
@@ -345,27 +360,26 @@ object RecommendationEngine {
             item.genres.forEach { g -> genreAffinity[g] = (genreAffinity[g] ?: 0.0) + weight }
             typeAffinity[item.type] = (typeAffinity[item.type] ?: 0.0) + weight
         }
-        state.favorites.forEach { addSignal(state.findTitle(it), 3.0) }
-        state.likes.forEach { addSignal(state.findTitle(it), 2.5) }
-        state.myList.forEach { addSignal(state.findTitle(it), 1.0) }
-        val now = System.currentTimeMillis()
-        state.history
-            .filter { it.watchedAt >= state.recResetAt }
+        input.favorites.forEach { addSignal(byId[it], 3.0) }
+        input.likes.forEach { addSignal(byId[it], 2.5) }
+        input.myList.forEach { addSignal(byId[it], 1.0) }
+        input.history
+            .filter { it.watchedAt >= input.recResetAt }
             .forEach { entry ->
-                val ageDays = ((now - entry.watchedAt) / 86_400_000.0).coerceAtLeast(0.0)
+                val ageDays = ((input.now - entry.watchedAt) / 86_400_000.0).coerceAtLeast(0.0)
                 val decay = 1.0 / (1.0 + ageDays / 7.0)
-                addSignal(state.findTitle(entry.titleId), 2.0 * decay)
+                addSignal(byId[entry.titleId], 2.0 * decay)
             }
-        state.notInterested.forEach { addSignal(state.findTitle(it), -4.0) }
+        input.notInterested.forEach { addSignal(byId[it], -4.0) }
 
-        val seen = (state.favorites + state.likes).toSet()
-        return titles
+        val seen = (input.favorites + input.likes).toSet()
+        return input.titles
             .filter { it.id !in excluded && it.id !in seen }
             .map { item ->
                 var score = item.popularity * 0.6 + item.rating * 4.0
                 score += item.genres.sumOf { genreAffinity[it] ?: 0.0 } * 6.0
                 score += (typeAffinity[item.type] ?: 0.0) * 3.0
-                if (item.language == state.language) score += 5.0
+                if (item.language == input.language) score += 5.0
                 if (item.addedDaysAgo <= 7) score += 4.0
                 item to score
             }
@@ -373,6 +387,23 @@ object RecommendationEngine {
             .take(limit)
             .map { it.first }
     }
+
+    fun recommended(state: AppState, limit: Int = 10): List<TitleItem> = recommended(
+        RecommendationInput(
+            titles = state.visibleTitles,
+            catalog = state.catalogTitles + state.transientTitles.values,
+            favorites = state.favorites,
+            likes = state.likes,
+            myList = state.myList,
+            history = state.history,
+            notInterested = state.notInterested,
+            personalizedRows = state.personalizedRows,
+            language = state.language,
+            recResetAt = state.recResetAt,
+            now = System.currentTimeMillis()
+        ),
+        limit
+    )
 
     /** Most recent watched title + similar picks (not-interested excluded). */
     fun becauseYouWatched(state: AppState, limit: Int = 10): Pair<TitleItem, List<TitleItem>>? {

@@ -8,6 +8,8 @@ import com.gyan.r2pro.data.Regions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +19,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,20 +100,42 @@ fun MyListScreen(
     onDownloads: () -> Unit = {},
     onCommunity: () -> Unit = {}
 ) {
-    val byId = { id: String -> state.findTitle(id) }
-    val watchlist = state.myList.mapNotNull(byId)
-    val favMovies = state.favorites.mapNotNull(byId).filter { it.type == ContentType.MOVIE }
-    val favAnime = state.favorites.mapNotNull(byId).filter { it.type == ContentType.ANIME }
-    val savedSeries = watchlist.filter { it.type == ContentType.SERIES }
-    val continueWatching = state.progress.values
-        .sortedByDescending { it.updatedAt }
-        .mapNotNull { p -> byId(p.titleId)?.let { it to p } }
+    // Derived once per input change; distinctBy also protects the
+    // LazyRow keys from duplicate ids in imported/restored data.
+    val byId = remember(state.catalogTitles, state.transientTitles) {
+        (state.catalogTitles + state.transientTitles.values).associateBy { it.id }
+    }
+    val watchlist = remember(state.myList, byId) {
+        state.myList.mapNotNull { byId[it] }.distinctBy { it.id }
+    }
+    val favorites = remember(state.favorites, byId) {
+        state.favorites.mapNotNull { byId[it] }.distinctBy { it.id }
+    }
+    val favMovies = remember(favorites) {
+        favorites.filter { it.type == ContentType.MOVIE }
+    }
+    val favAnime = remember(favorites) {
+        favorites.filter { it.type == ContentType.ANIME }
+    }
+    val favSeries = remember(favorites) {
+        favorites.filter { it.type == ContentType.SERIES }
+    }
+    val savedSeries = remember(watchlist) {
+        watchlist.filter { it.type == ContentType.SERIES }
+    }
+    val continueWatching = remember(state.progress, byId) {
+        state.progress.values
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { p -> byId[p.titleId]?.let { it to p } }
+    }
 
+    val myListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     LazyColumn(
+        state = myListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "header") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -124,8 +151,10 @@ fun MyListScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        if (watchlist.isEmpty() && favMovies.isEmpty() && favAnime.isEmpty() && continueWatching.isEmpty()) {
-            item {
+        if (watchlist.isEmpty() && favorites.isEmpty() &&
+            continueWatching.isEmpty() && state.collections.isEmpty()
+        ) {
+            item(key = "empty") {
                 EmptyState(
                     "Your list is empty",
                     "Tap \"Add to My List\" on any movie, anime or series and it will live here."
@@ -133,7 +162,7 @@ fun MyListScreen(
             }
         }
 
-        item {
+        item(key = "collections") {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 // Stage 12 downloads entry + Stage 11 collections.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -188,7 +217,10 @@ fun MyListScreen(
                                     Spacer(Modifier.height(14.dp))
                                     GlassTextField(
                                         value = collectionName,
-                                        onValueChange = { collectionName = it },
+                                        onValueChange = {
+                                            collectionName = it.take(60)
+                                            collectionError = null
+                                        },
                                         label = "Collection name"
                                     )
                                     collectionError?.let { error ->
@@ -210,6 +242,12 @@ fun MyListScreen(
                                                 showCreateCollection = false
                                             } else collectionError = error
                                         },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    GlassButton(
+                                        text = "Cancel",
+                                        onClick = { showCreateCollection = false },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -234,7 +272,7 @@ fun MyListScreen(
         }
 
         if (continueWatching.isNotEmpty()) {
-            item {
+            item(key = "continue") {
                 SectionHeader("Continue Watching")
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -252,10 +290,12 @@ fun MyListScreen(
             }
         }
 
-        item {
+        item(key = "rails") {
             RemovableRail("Watchlist", watchlist, onOpen) { state.toggleMyList(it.id) }
             RemovableRail("Favorite Movies", favMovies, onOpen) { state.toggleFavorite(it.id) }
             RemovableRail("Favorite Anime", favAnime, onOpen) { state.toggleFavorite(it.id) }
+            // Favorite series previously had no rail and were invisible here.
+            RemovableRail("Favorite Series", favSeries, onOpen) { state.toggleFavorite(it.id) }
             RemovableRail("Saved Series", savedSeries, onOpen) { state.toggleMyList(it.id) }
         }
     }
@@ -314,18 +354,28 @@ fun ProfileScreen(
     onDownloads: () -> Unit = {},
     onProfiles: () -> Unit = {}
 ) {
-    val historyItems = state.history.mapNotNull { h ->
-        state.findTitle(h.titleId)?.let { it to h }
+    val historyItems = remember(
+        state.history, state.catalogTitles, state.transientTitles
+    ) {
+        val byId = (state.catalogTitles + state.transientTitles.values)
+            .associateBy { it.id }
+        state.history.mapNotNull { h -> byId[h.titleId]?.let { it to h } }
+            .distinctBy { it.first.id }
     }
     var qualityNotice by remember { mutableStateOf<String?>(null) }
+    var downloadQualityNotice by remember { mutableStateOf<String?>(null) }
     var personalizationNotice by remember { mutableStateOf<String?>(null) }
-    val currentPlan = EntitlementManager.currentPlan(state)
+    val currentPlan = remember(
+        state.planId, state.planSource, state.planExpiresAt
+    ) { EntitlementManager.currentPlan(state) }
 
+    val profileListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     LazyColumn(
+        state = profileListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "account") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -504,8 +554,12 @@ fun ProfileScreen(
                                 value = state.adminRole.label,
                                 options = AdminRole.values().map { it.label }
                             ) { label ->
-                                state.adminRole = AdminRole.values().first { it.label == label }
-                                state.saveSettings()
+                                AdminRole.values()
+                                    .firstOrNull { it.label == label }
+                                    ?.let { role ->
+                                        state.adminRole = role
+                                        state.saveSettings()
+                                    }
                             }
                             Spacer(Modifier.height(12.dp))
                             GlassButton(
@@ -523,7 +577,7 @@ fun ProfileScreen(
         }
 
         if (historyItems.isNotEmpty()) {
-            item {
+            item(key = "history") {
                 Row(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -566,7 +620,7 @@ fun ProfileScreen(
             }
         }
 
-        item {
+        item(key = "preferences") {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text(stringResource(R.string.profile_preferences), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
@@ -628,10 +682,13 @@ fun ProfileScreen(
                                 else "${language.label} (coming soon)"
                             }
                         ) { chosen ->
-                            val language = AppLanguages.all.first {
-                                chosen.startsWith(it.label)
+                            val language = AppLanguages.all.firstOrNull {
+                                chosen == it.label ||
+                                    chosen == "${it.label} (coming soon)"
                             }
-                            languageNotice = state.setAppLanguage(language.code)
+                            if (language != null) {
+                                languageNotice = state.setAppLanguage(language.code)
+                            }
                         }
                         languageNotice?.let { notice ->
                             Text(
@@ -686,7 +743,7 @@ fun ProfileScreen(
                             value = state.downloadQuality,
                             options = listOf("1080p", "720p", "480p", "360p")
                         ) { chosen ->
-                            qualityNotice = if (
+                            downloadQualityNotice = if (
                                 EntitlementManager.canUseQuality(state, chosen)
                             ) {
                                 state.updateDownloadQuality(chosen)
@@ -694,6 +751,16 @@ fun ProfileScreen(
                             } else {
                                 EntitlementManager.qualityGateMessage(state, chosen)
                             }
+                        }
+                        downloadQualityNotice?.let { notice ->
+                            Text(
+                                notice,
+                                color = Color(0xFFFFD479), fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = 18.dp, vertical = 8.dp
+                                )
+                            )
                         }
                         SettingDivider()
                         SettingToggleRow(
@@ -822,7 +889,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 2.0.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                            "Version 2.0.1. Premium cinematic streaming with a black Liquid Glass interface. " +
                                 "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
                                 "Supabase sync, TMDB metadata, licensed streaming and Razorpay payments " +
                                 "activate when their credentials are configured — nothing pretends to " +
@@ -875,6 +942,7 @@ private fun SettingToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onChange(!checked) }
             .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -903,7 +971,7 @@ private fun SettingChoiceRow(
     options: List<String>,
     onSelect: (String) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(title) { mutableStateOf(false) }
     Box {
         Row(
             modifier = Modifier
@@ -959,7 +1027,9 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 28.dp),
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1024,7 +1094,7 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                             } else if (!busy) {
                                 busy = true
                                 scope.launch {
-                                    state.signInEmail(email, password)
+                                    state.signInEmail(email.trim(), password)
                                         .onSuccess { onSignIn() }
                                         .onFailure { status = it.message ?: "Sign in failed" }
                                     busy = false
@@ -1045,7 +1115,7 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                             } else if (!busy) {
                                 busy = true
                                 scope.launch {
-                                    state.signUpEmail(email, password)
+                                    state.signUpEmail(email.trim(), password)
                                         .onSuccess { message ->
                                             status = message
                                             if (state.authSession != null) onSignIn()
@@ -1061,7 +1131,7 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                     GlassButton(
                         text = "Continue as Gyan (Local)",
                         filled = !configured,
-                        onClick = onSignIn,
+                        onClick = { if (!busy) onSignIn() },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

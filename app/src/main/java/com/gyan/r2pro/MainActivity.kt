@@ -1,5 +1,10 @@
 package com.gyan.r2pro
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -61,8 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.gyan.r2pro.data.AppState
-import com.gyan.r2pro.data.Catalog
 import com.gyan.r2pro.data.TitleItem
+import com.gyan.r2pro.ui.AdminScreen
 import com.gyan.r2pro.ui.CinematicBackground
 import com.gyan.r2pro.ui.DetailsScreen
 import com.gyan.r2pro.ui.ExploreScreen
@@ -72,6 +77,7 @@ import com.gyan.r2pro.ui.HomeScreen
 import com.gyan.r2pro.ui.MetaText
 import com.gyan.r2pro.ui.MyListScreen
 import com.gyan.r2pro.ui.PlayerScreen
+import com.gyan.r2pro.ui.PlayerSession
 import com.gyan.r2pro.ui.ProfileScreen
 import com.gyan.r2pro.ui.R2
 import com.gyan.r2pro.ui.R2ProTheme
@@ -80,13 +86,41 @@ import com.gyan.r2pro.ui.SignInScreen
 import com.gyan.r2pro.ui.TitleArtwork
 
 class MainActivity : ComponentActivity() {
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == PlayerSession.ACTION_TOGGLE) {
+                PlayerSession.toggle?.invoke()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val filter = IntentFilter(PlayerSession.ACTION_TOGGLE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(pipReceiver, filter)
+        }
         setContent {
             R2ProTheme {
                 R2ProApp()
             }
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
+        super.onDestroy()
+    }
+
+    /** Stage 5: pressing Home while playing enters Picture-in-Picture. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (PlayerSession.isPlaying) {
+            PlayerSession.enterPip?.invoke()
         }
     }
 }
@@ -103,6 +137,7 @@ private sealed interface Screen {
     data class TabScreen(val tab: Tab) : Screen
     data class Details(val titleId: String, val fromTab: Tab) : Screen
     data class Player(val titleId: String, val episode: Int, val fromTab: Tab, val fromDetails: Boolean) : Screen
+    data object Admin : Screen
 }
 
 @Composable
@@ -116,6 +151,7 @@ private fun R2ProApp() {
         is Screen.TabScreen -> s.tab
         is Screen.Details -> s.fromTab
         is Screen.Player -> s.fromTab
+        is Screen.Admin -> Tab.PROFILE
     }
 
     fun openDetails(item: TitleItem) {
@@ -123,6 +159,10 @@ private fun R2ProApp() {
     }
 
     fun play(item: TitleItem, episode: Int) {
+        if (!item.playable) {
+            openDetails(item)
+            return
+        }
         screen = Screen.Player(
             titleId = item.id,
             episode = episode,
@@ -135,7 +175,7 @@ private fun R2ProApp() {
         CinematicBackground()
 
         if (!state.signedIn) {
-            SignInScreen(onSignIn = {
+            SignInScreen(state = state, onSignIn = {
                 state.signedIn = true
                 state.saveSettings()
                 screen = Screen.TabScreen(Tab.HOME)
@@ -168,15 +208,13 @@ private fun R2ProApp() {
                     Tab.PROFILE -> ProfileScreen(
                         state = state,
                         onOpen = ::openDetails,
-                        onSignOut = {
-                            state.signedIn = false
-                            state.saveSettings()
-                        }
+                        onSignOut = { state.signOut() },
+                        onAdmin = { screen = Screen.Admin }
                     )
                 }
 
                 is Screen.Details -> {
-                    val item = Catalog.titles.firstOrNull { it.id == target.titleId }
+                    val item = state.findTitle(target.titleId)
                     BackHandler { screen = Screen.TabScreen(target.fromTab) }
                     if (item != null) {
                         DetailsScreen(
@@ -190,7 +228,7 @@ private fun R2ProApp() {
                 }
 
                 is Screen.Player -> {
-                    val item = Catalog.titles.firstOrNull { it.id == target.titleId }
+                    val item = state.findTitle(target.titleId)
                     val goBack: () -> Unit = {
                         screen = if (target.fromDetails) {
                             Screen.Details(target.titleId, target.fromTab)
@@ -208,11 +246,20 @@ private fun R2ProApp() {
                         )
                     }
                 }
+
+                is Screen.Admin -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.PROFILE) }
+                    AdminScreen(
+                        state = state,
+                        onBack = { screen = Screen.TabScreen(Tab.PROFILE) },
+                        onOpen = { item -> screen = Screen.Details(item.id, Tab.PROFILE) }
+                    )
+                }
             }
         }
 
-        // Floating Liquid Glass dock (hidden in the player)
-        if (screen !is Screen.Player) {
+        // Floating Liquid Glass dock (hidden in player and admin)
+        if (screen !is Screen.Player && screen !is Screen.Admin) {
             GlassDock(
                 current = currentTab,
                 onSelect = { tab -> screen = Screen.TabScreen(tab) },
@@ -310,7 +357,7 @@ private fun NotificationsDialog(
     onDismiss: () -> Unit,
     onOpen: (TitleItem) -> Unit
 ) {
-    val fresh = Catalog.titles
+    val fresh = state.publishedTitles
         .filter { it.addedDaysAgo <= 7 }
         .sortedBy { it.addedDaysAgo }
         .take(6)

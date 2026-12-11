@@ -3,7 +3,7 @@
 **YOUR CINEMA. YOUR WORLD.**
 
 Native Android app (Kotlin + Jetpack Compose), black cinematic atmosphere with
-iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.3.0.
+iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 2.0.0.
 
 ## What is built
 
@@ -49,8 +49,9 @@ iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.3.0.
 - Stream source is a clearly labelled **sample preview stream** (public
   Blender open movie, Big Buck Bunny) so playback is fully testable before
   licensed content is connected. It is labelled as a sample in the player UI.
-  `StreamingConfig.sourceFor()` is the single plug-in point for licensed
-  HLS/DASH URLs. Unauthorized/scraped sources are never used.
+  `PlaybackProviders` is the plug-in point for licensed HLS/DASH URLs
+  (signed URLs via Supabase when configured). Unauthorized/scraped
+  sources are never used.
 
 **Data layer**
 - Repository interfaces (`CatalogRepository`, `UserLibraryRepository`) with
@@ -140,6 +141,22 @@ iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.3.0.
   soon), RTL-safe layouts, regional availability + territory filter,
   artwork/data-saver performance audit.
 
+## Stage 16 — Final integration, QA & documentation (v2.0.0)
+
+- JVM unit tests (`app/src/test/`) cover NL search parsing, typo matching,
+  recommendation scoring, collection share-code round-trip/rejection,
+  entitlement expiry/quality caps, parental PIN hashing, availability
+  play-guard and age/region visibility. CI runs `testDebugUnitTest`
+  before assembling APK/AAB artifacts; a test failure blocks the build.
+- Audit fixes: unknown quality labels no longer pass the entitlement gate;
+  player track selection enforces the plan quality cap (including Auto);
+  Razorpay UI no longer claims checkout readiness from a key id alone;
+  parental PIN salt uses SecureRandom and constant-time verification;
+  share-code codec no longer depends on Android `org.json`.
+- Final docs in `../docs/`: ARCHITECTURE.md, DATABASE_ERD.md,
+  API_INTEGRATION.md, SECURITY_CHECKLIST.md, FINAL_QA_REPORT.md.
+  On-device behavior remains NOT TESTED until install confirmation.
+
 See `../PROGRESS.md` for the stage-by-stage status report,
 `../backend/README.md` for backend activation steps, and `../docs/` for
 deployment, secrets, listing and support preparation.
@@ -147,9 +164,10 @@ deployment, secrets, listing and support preparation.
 ## Build
 
 GitHub Actions (`.github/workflows/build-apk.yml`) installs JDK 17 + Gradle
-8.7 and runs `gradle assembleDebug assembleRelease bundleRelease`,
-uploading artifacts `R2Pro-v1.3.0-apk` (debug + release APKs) and
-`R2Pro-v1.3.0-aab`. No Gradle wrapper is bundled, matching the project's
+8.7 and runs `gradle testDebugUnitTest` first, then
+`gradle assembleDebug assembleRelease bundleRelease`, uploading
+artifacts `R2Pro-v2.0.0-apk` (debug + release APKs) and
+`R2Pro-v2.0.0-aab`. No Gradle wrapper is bundled, matching the project's
 CI setup.
 
 Stack: Kotlin 2.0.21, AGP 8.5.2, Compose BOM 2024.09.00, Material 3,

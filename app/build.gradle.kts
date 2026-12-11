@@ -12,8 +12,8 @@ android {
         applicationId = "com.gyan.r2pro"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -89,4 +89,5 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

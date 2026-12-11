@@ -126,8 +126,6 @@ object StreamingConfig {
         label = "Sample preview stream — licensed content connects in the streaming stage"
     )
 
-    /** Stage 5: return the licensed HLS/DASH source for [titleId] here. */
-    fun sourceFor(titleId: String): VideoSource = sampleSource
 }
 
 /**
@@ -149,6 +147,16 @@ object BackendConfig {
     val tmdbConfigured: Boolean get() = TMDB_API_KEY.isNotBlank()
     val supabaseStatus: String get() = if (supabaseConfigured) "Configured" else "NOT CONFIGURED"
     val tmdbStatus: String get() = if (tmdbConfigured) "Configured" else "NOT CONFIGURED"
+}
+
+/** Pure catalog visibility rules shared by AppState and JVM unit tests. */
+object CatalogVisibility {
+    fun visible(titles: List<TitleItem>, maxAge: Int, region: String): List<TitleItem> =
+        titles.filter {
+            it.published && it.ageValue <= maxAge && it.availableInRegion(region)
+        }
+
+    fun ageBlocked(item: TitleItem, maxAge: Int): Boolean = item.ageValue > maxAge
 }
 
 /** Repository boundary: local implementation now, Supabase/TMDB later. */

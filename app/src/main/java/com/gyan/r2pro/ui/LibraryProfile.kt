@@ -36,7 +36,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -64,6 +66,9 @@ import com.gyan.r2pro.data.SupabaseClient
 import com.gyan.r2pro.data.BackendConfig
 import com.gyan.r2pro.data.Catalog
 import com.gyan.r2pro.data.ContentType
+import com.gyan.r2pro.data.EntitlementManager
+import com.gyan.r2pro.data.PlanId
+import com.gyan.r2pro.data.PlanSource
 import com.gyan.r2pro.data.TitleItem
 import kotlinx.coroutines.launch
 
@@ -190,11 +195,15 @@ fun ProfileScreen(
     state: AppState,
     onOpen: (TitleItem) -> Unit,
     onSignOut: () -> Unit,
-    onAdmin: () -> Unit = {}
+    onAdmin: () -> Unit = {},
+    onMembership: () -> Unit = {}
 ) {
     val historyItems = state.history.mapNotNull { h ->
         state.findTitle(h.titleId)?.let { it to h }
     }
+    var qualityNotice by remember { mutableStateOf<String?>(null) }
+    var personalizationNotice by remember { mutableStateOf<String?>(null) }
+    val currentPlan = EntitlementManager.currentPlan(state)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -233,6 +242,48 @@ fun ProfileScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(R2.Accent)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+
+                // Membership (Stage 9)
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.WorkspacePremium, contentDescription = null,
+                                tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Membership — ${currentPlan.id.label}",
+                                    color = R2.TextPrimary,
+                                    fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                )
+                                MetaText(
+                                    when {
+                                        EntitlementManager.planExpired(state) ->
+                                            "Plan expired — you are on Free."
+                                        state.planSource == PlanSource.PREVIEW &&
+                                            state.planId != PlanId.FREE ->
+                                            "Preview plan (testing) • quality up to ${currentPlan.qualityCap}"
+                                        else ->
+                                            "Quality up to ${currentPlan.qualityCap} • " +
+                                                "payments NOT CONFIGURED yet"
+                                    },
+                                    color = R2.TextMuted, size = 11
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        GlassButton(
+                            text = "View Plans",
+                            icon = Icons.Filled.WorkspacePremium,
+                            filled = true,
+                            onClick = onMembership,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -367,7 +418,24 @@ fun ProfileScreen(
                             title = "Playback Quality",
                             value = state.playbackQuality,
                             options = listOf("Auto", "1080p", "720p", "480p", "360p")
-                        ) { state.playbackQuality = it; state.saveSettings() }
+                        ) { chosen ->
+                            // Stage 9 entitlement gate: plan quality cap.
+                            if (EntitlementManager.canUseQuality(state, chosen)) {
+                                state.playbackQuality = chosen
+                                qualityNotice = null
+                                state.saveSettings()
+                            } else {
+                                qualityNotice =
+                                    EntitlementManager.qualityGateMessage(state, chosen)
+                            }
+                        }
+                        qualityNotice?.let { notice ->
+                            Text(
+                                notice,
+                                color = Color(0xFFFFD479), fontSize = 12.sp, lineHeight = 17.sp,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                            )
+                        }
                         SettingDivider()
                         SettingToggleRow(
                             icon = Icons.Filled.PlayArrow,
@@ -402,16 +470,63 @@ fun ProfileScreen(
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         SettingToggleRow(
-                            icon = Icons.Filled.Star,
-                            title = "Personalized Rows",
-                            checked = state.personalizedRows
-                        ) { state.personalizedRows = it; state.saveSettings() }
-                        SettingDivider()
-                        SettingToggleRow(
                             icon = Icons.Filled.PrivacyTip,
                             title = "Share Watch History",
                             checked = state.shareWatchHistory
                         ) { state.shareWatchHistory = it; state.saveSettings() }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text("Smart Discovery", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        SettingToggleRow(
+                            icon = Icons.Filled.AutoAwesome,
+                            title = "Personalized Recommendations",
+                            checked = state.personalizedRows
+                        ) { state.personalizedRows = it; state.saveSettings() }
+                        SettingDivider()
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                            MetaText(
+                                "Signals on this device: ${state.likes.size} likes, " +
+                                    "${state.notInterested.size} hidden, " +
+                                    "${state.favorites.size} favorites. Long-press any " +
+                                    "poster to Like or hide it. Ask R2 (sparkle icon) " +
+                                    "searches the real catalog — it never invents titles.",
+                                size = 12
+                            )
+                            personalizationNotice?.let { notice ->
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    notice, color = Color(0xFF9AE6B4),
+                                    fontSize = 12.sp, lineHeight = 17.sp
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            GlassButton(
+                                text = "Reset Recommendation History",
+                                icon = Icons.Filled.AutoAwesome,
+                                onClick = {
+                                    state.resetRecommendations()
+                                    personalizationNotice =
+                                        "Recommendation signals cleared. Your watch " +
+                                            "history and My List are untouched."
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            GlassButton(
+                                text = "Clear Watch History",
+                                icon = Icons.Filled.Delete,
+                                onClick = {
+                                    state.clearHistory()
+                                    personalizationNotice = "Watch history cleared."
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -430,10 +545,11 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 1.1.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                            "Version 1.2.0. Premium cinematic streaming with a black Liquid Glass interface. " +
                                 "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
-                                "Supabase sync, TMDB metadata and licensed streaming activate when their " +
-                                "credentials are configured — nothing pretends to be connected before it is.",
+                                "Supabase sync, TMDB metadata, licensed streaming and Razorpay payments " +
+                                "activate when their credentials are configured — nothing pretends to " +
+                                "be connected before it is.",
                             color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp
                         )
                     }
@@ -623,7 +739,10 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                         icon = Icons.Filled.Person,
                         filled = configured,
                         onClick = {
-                            if (!configured) {
+                            val validationError = validateCredentials(email, password)
+                            if (validationError != null) {
+                                status = validationError
+                            } else if (!configured) {
                                 status = "Supabase NOT CONFIGURED — add project URL + anon key first."
                             } else if (!busy) {
                                 busy = true
@@ -641,7 +760,10 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                     GlassButton(
                         text = "Create Account",
                         onClick = {
-                            if (!configured) {
+                            val validationError = validateCredentials(email, password)
+                            if (validationError != null) {
+                                status = validationError
+                            } else if (!configured) {
                                 status = "Supabase NOT CONFIGURED — add project URL + anon key first."
                             } else if (!busy) {
                                 busy = true
@@ -669,4 +791,17 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
             }
         }
     }
+}
+
+
+/** Stage 7 input validation for auth forms. Returns an error or null. */
+private fun validateCredentials(email: String, password: String): String? {
+    val trimmed = email.trim()
+    if (trimmed.isEmpty()) return "Enter your email address."
+    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(trimmed).matches()) {
+        return "That email address does not look valid."
+    }
+    if (password.length < 6) return "Password must be at least 6 characters."
+    if (password.length > 128) return "Password is too long."
+    return null
 }

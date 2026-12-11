@@ -605,7 +605,7 @@ private fun AdminSystem(state: AppState) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("System health (real local checks)", color = R2.TextPrimary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
-                HealthRow("App version", "1.3.0 (4)")
+                HealthRow("App version", "2.0.0 (5)")
                 HealthRow("Local storage used", String.format(Locale.US, "%.2f MB", storageMb))
                 HealthRow("Catalog titles", state.catalogTitles.size.toString())
                 HealthRow("Supabase backend", BackendConfig.supabaseStatus)

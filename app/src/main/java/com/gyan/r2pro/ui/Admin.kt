@@ -29,7 +29,10 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
@@ -86,7 +89,8 @@ private enum class AdminTab(val label: String, val permission: Permission) {
     PLANS("Plans", Permission.MANAGE_PLANS),
     QUALITY("Quality", Permission.MANAGE_CONTENT),
     ERRORS("Errors", Permission.VIEW_SYSTEM),
-    SYSTEM("System", Permission.VIEW_SYSTEM)
+    SYSTEM("System", Permission.VIEW_SYSTEM),
+    CONTROL("Control", Permission.MANAGE_PLATFORM)
 }
 
 @Composable
@@ -161,6 +165,7 @@ fun AdminScreen(
                     AdminTab.QUALITY -> AdminQuality(state, onOpen)
                     AdminTab.ERRORS -> AdminErrors(state)
                     AdminTab.SYSTEM -> AdminSystem(state)
+                    AdminTab.CONTROL -> AdminControlCenter(state)
                 }
             }
         }
@@ -600,7 +605,7 @@ private fun AdminSystem(state: AppState) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("System health (real local checks)", color = R2.TextPrimary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
-                HealthRow("App version", "1.1.0 (2)")
+                HealthRow("App version", "1.3.0 (4)")
                 HealthRow("Local storage used", String.format(Locale.US, "%.2f MB", storageMb))
                 HealthRow("Catalog titles", state.catalogTitles.size.toString())
                 HealthRow("Supabase backend", BackendConfig.supabaseStatus)
@@ -664,6 +669,362 @@ private fun HealthRow(label: String, value: String) {
         Text(value, color = R2.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
     Spacer(Modifier.height(10.dp))
+}
+
+// ---------------------------------------------------------------------------
+// Stage 14: Platform Control Center
+// ---------------------------------------------------------------------------
+
+/**
+ * Real local metrics + truthful integration status + global config +
+ * audit log + backup/restore + manually runnable local automation jobs.
+ * Nothing here invents server numbers: every value is counted on-device,
+ * and unconfigured integrations say NOT CONFIGURED with their unblocker.
+ */
+@Composable
+private fun AdminControlCenter(state: AppState) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
+    var bannerDraft by remember(state.maintenanceBanner) {
+        mutableStateOf(state.maintenanceBanner)
+    }
+    var showImport by remember { mutableStateOf(false) }
+    var importNotice by remember { mutableStateOf<String?>(null) }
+    var jobNotice by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Text(
+            "Platform Control Center", color = R2.TextPrimary,
+            fontSize = 18.sp, fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        MetaText(
+            "Local preview mode: metrics are counted on this device. Server " +
+                "metrics activate with Supabase (NOT CONFIGURED)."
+        )
+        Spacer(Modifier.height(16.dp))
+
+        // Real local metrics
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    "Local metrics", color = R2.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(14.dp))
+                HealthRow("Catalog titles", state.catalogTitles.size.toString())
+                HealthRow(
+                    "Published / playable",
+                    "${state.publishedTitles.size} / " +
+                        state.catalogTitles.count { it.playable }.toString()
+                )
+                HealthRow("Local profiles", state.profiles.size.toString())
+                HealthRow("Friends (local)", state.friends.size.toString())
+                HealthRow("Reviews (local)", state.reviews.size.toString())
+                HealthRow("Collections", state.collections.size.toString())
+                HealthRow(
+                    "Downloads",
+                    "${state.downloadEngine.records.count { it.status.name == "COMPLETED" }} " +
+                        "completed • ${formatBytes(state.downloadEngine.storageBytes())}"
+                )
+                HealthRow("Playback errors", state.playbackErrors.size.toString())
+                HealthRow("Open reports", state.reports.count { !it.resolved }.toString())
+                HealthRow(
+                    "Unread notifications",
+                    state.unreadNotificationCount.toString()
+                )
+                HealthRow(
+                    "Local storage",
+                    String.format(
+                        Locale.US, "%.2f MB", state.storageBytes() / (1024.0 * 1024.0)
+                    )
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Integration status — truthful CONFIGURED / NOT CONFIGURED
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    "Integrations", color = R2.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(14.dp))
+                HealthRow("Supabase backend", BackendConfig.supabaseStatus)
+                HealthRow("TMDB metadata", BackendConfig.tmdbStatus)
+                HealthRow("AniList metadata", "Live (no key required)")
+                HealthRow("Razorpay payments", PaymentsConfig.status)
+                HealthRow(
+                    "Licensed streaming",
+                    if (BackendConfig.supabaseConfigured) {
+                        "Signed URLs via Supabase"
+                    } else "NOT CONFIGURED (labeled sample only)"
+                )
+                HealthRow(
+                    "Realtime (Watch Party)",
+                    if (BackendConfig.supabaseConfigured) {
+                        "Configured"
+                    } else "NOT CONFIGURED (needs Supabase Realtime)"
+                )
+                HealthRow("Server AI (Ask R2)", "NOT CONFIGURED (local engine live)")
+                HealthRow("Push notifications", "NOT CONFIGURED (needs FCM)")
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "Unblockers: Supabase project URL + anon key, TMDB API key, " +
+                        "Razorpay account + Edge Functions, licensed streaming " +
+                        "provider, FCM project. See docs/ENV_CHECKLIST.md.",
+                    color = R2.TextMuted, size = 12
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Global config
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    "Global config", color = R2.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Maintenance banner", color = R2.TextPrimary,
+                            fontSize = 15.sp, fontWeight = FontWeight.Medium
+                        )
+                        MetaText("Shown on Home when on.", size = 12)
+                    }
+                    Switch(
+                        checked = state.maintenanceBannerOn,
+                        onCheckedChange = { state.setMaintenanceBanner(state.maintenanceBanner, it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = R2.OnAccent,
+                            checkedTrackColor = R2.Accent,
+                            uncheckedThumbColor = R2.TextSecondary,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                            uncheckedBorderColor = R2.GlassBorder
+                        )
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                GlassTextField(
+                    value = bannerDraft,
+                    onValueChange = { bannerDraft = it },
+                    label = "Banner message, e.g. New anime drops Friday"
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassButton(
+                    text = "Save Banner Message",
+                    icon = Icons.Filled.Check,
+                    onClick = { state.setMaintenanceBanner(bannerDraft, state.maintenanceBannerOn) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Featured rotation", color = R2.TextPrimary,
+                            fontSize = 15.sp, fontWeight = FontWeight.Medium
+                        )
+                        MetaText(
+                            "Auto-rotate the Home hero every 7 seconds.",
+                            size = 12
+                        )
+                    }
+                    Switch(
+                        checked = state.featuredRotationOn,
+                        onCheckedChange = { state.setFeaturedRotation(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = R2.OnAccent,
+                            checkedTrackColor = R2.Accent,
+                            uncheckedThumbColor = R2.TextSecondary,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                            uncheckedBorderColor = R2.GlassBorder
+                        )
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Automation jobs (real local jobs, manually runnable)
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    "Automation jobs", color = R2.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "Local jobs run for real on this device. Scheduled/server " +
+                        "jobs activate with the backend (NOT CONFIGURED).",
+                    size = 12
+                )
+                Spacer(Modifier.height(14.dp))
+                state.automationJobs.forEach { job ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                job.name, color = R2.TextPrimary,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            MetaText(
+                                if (job.lastRunAt == 0L) {
+                                    "Never run"
+                                } else {
+                                    "Last run ${format.format(Date(job.lastRunAt))} • " +
+                                        job.lastResult
+                                },
+                                size = 11
+                            )
+                        }
+                        GlassButton(
+                            text = "Run",
+                            icon = Icons.Filled.PlayArrow,
+                            onClick = { jobNotice = state.runAutomationJob(job.id) }
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                jobNotice?.let { notice ->
+                    Text(
+                        notice, color = Color(0xFF9AE6B4),
+                        fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Backup / restore
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    "Backup & restore", color = R2.TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(6.dp))
+                MetaText(
+                    "Export all local R2 PRO data as JSON via the share sheet. " +
+                        "Import validates the backup before restoring.",
+                    size = 12
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassButton(
+                        text = "Export Backup",
+                        icon = Icons.Filled.Share,
+                        onClick = {
+                            shareText(
+                                context,
+                                "R2 PRO backup",
+                                state.exportBackupJson()
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassButton(
+                        text = "Import Backup",
+                        icon = Icons.Filled.Download,
+                        onClick = { showImport = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                importNotice?.let { notice ->
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        notice, color = Color(0xFFFFD479),
+                        fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Audit log
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Audit log", color = R2.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (state.auditLog.isNotEmpty()) {
+                        GlassButton(
+                            text = "Clear",
+                            icon = Icons.Filled.Delete,
+                            onClick = { state.clearAuditLog() }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                if (state.auditLog.isEmpty()) {
+                    MetaText(
+                        "No admin actions recorded yet. Title, genre, plan, " +
+                            "config and backup actions are logged here."
+                    )
+                } else {
+                    state.auditLog.take(30).forEach { entry ->
+                        Text(
+                            entry.action, color = R2.TextPrimary,
+                            fontSize = 13.sp, fontWeight = FontWeight.Medium
+                        )
+                        MetaText(
+                            "${format.format(Date(entry.at))} • ${entry.role}" +
+                                if (entry.detail.isNotBlank()) " • ${entry.detail}" else "",
+                            color = R2.TextMuted, size = 11
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+
+    if (showImport) {
+        var importText by remember { mutableStateOf("") }
+        Dialog(onDismissRequest = { showImport = false }) {
+            GlassCard(
+                cornerRadius = 26.dp, strong = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        "Import Backup", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    MetaText(
+                        "Paste a backup JSON exported from R2 PRO. This " +
+                            "replaces local data after validation."
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    GlassTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        label = "Paste backup JSON",
+                        singleLine = false
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    GlassButton(
+                        text = "Validate & Restore",
+                        icon = Icons.Filled.Check,
+                        filled = true,
+                        onClick = {
+                            importNotice = state.importBackupJson(importText)
+                                ?: "Backup restored successfully."
+                            showImport = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

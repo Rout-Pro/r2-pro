@@ -711,7 +711,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         return null
     }
 
-    fun setProfilePickerOnLaunch(enabled: Boolean) {
+    fun updateProfilePickerOnLaunch(enabled: Boolean) {
         profilePickerOnLaunch = enabled
         save()
     }
@@ -810,13 +810,13 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     var subtitleBackground by mutableStateOf(true)
         private set
 
-    fun setReducedMotion(value: Boolean) { reducedMotion = value; save() }
-    fun setHighContrastText(value: Boolean) { highContrastText = value; save() }
-    fun setDataSaver(value: Boolean) { dataSaver = value; save() }
-    fun setWifiOnlyDownloads(value: Boolean) { wifiOnlyDownloads = value; save() }
-    fun setDownloadQuality(value: String) { downloadQuality = value; save() }
-    fun setSubtitleSize(value: String) { subtitleSize = value; save() }
-    fun setSubtitleBackground(value: Boolean) { subtitleBackground = value; save() }
+    fun updateReducedMotion(value: Boolean) { reducedMotion = value; save() }
+    fun updateHighContrastText(value: Boolean) { highContrastText = value; save() }
+    fun updateDataSaver(value: Boolean) { dataSaver = value; save() }
+    fun updateWifiOnlyDownloads(value: Boolean) { wifiOnlyDownloads = value; save() }
+    fun updateDownloadQuality(value: String) { downloadQuality = value; save() }
+    fun updateSubtitleSize(value: String) { subtitleSize = value; save() }
+    fun updateSubtitleBackground(value: Boolean) { subtitleBackground = value; save() }
 
     // =======================================================================
     // Stage 14 — Platform control center
@@ -1006,7 +1006,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         return null
     }
 
-    fun setRegion(code: String) {
+    fun updateRegion(code: String) {
         region = code.uppercase()
         save()
     }

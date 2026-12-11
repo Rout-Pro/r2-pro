@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,14 +56,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.data.AdminRole
 import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.SupabaseClient
 import com.gyan.r2pro.data.BackendConfig
 import com.gyan.r2pro.data.Catalog
 import com.gyan.r2pro.data.ContentType
 import com.gyan.r2pro.data.TitleItem
+import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
 // MY LIST
@@ -74,7 +77,7 @@ fun MyListScreen(
     onOpen: (TitleItem) -> Unit,
     onPlay: (TitleItem, Int) -> Unit
 ) {
-    val byId = { id: String -> Catalog.titles.firstOrNull { it.id == id } }
+    val byId = { id: String -> state.findTitle(id) }
     val watchlist = state.myList.mapNotNull(byId)
     val favMovies = state.favorites.mapNotNull(byId).filter { it.type == ContentType.MOVIE }
     val favAnime = state.favorites.mapNotNull(byId).filter { it.type == ContentType.ANIME }
@@ -186,10 +189,11 @@ private fun RemovableRail(
 fun ProfileScreen(
     state: AppState,
     onOpen: (TitleItem) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onAdmin: () -> Unit = {}
 ) {
     val historyItems = state.history.mapNotNull { h ->
-        Catalog.titles.firstOrNull { it.id == h.titleId }?.let { it to h }
+        state.findTitle(h.titleId)?.let { it to h }
     }
 
     LazyColumn(
@@ -216,11 +220,10 @@ fun ProfileScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Gyan", color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(3.dp))
-                            MetaText("R2 PRO Member • Local profile", size = 13)
+                            MetaText(state.accountEmail ?: "R2 PRO Member • Local profile", size = 13)
                             Spacer(Modifier.height(3.dp))
                             MetaText(
-                                if (BackendConfig.supabaseConfigured) "Cloud sync connected"
-                                else "Cloud account connects in Stage 3 (Supabase)",
+                                "Supabase: ${BackendConfig.supabaseStatus} • ${state.lastSyncStatus}",
                                 color = R2.TextMuted, size = 11
                             )
                         }
@@ -231,6 +234,64 @@ fun ProfileScreen(
                                 .background(R2.Accent)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
+                    }
+                }
+                Spacer(Modifier.height(22.dp))
+
+                // Admin (Stage 6) — local preview mode until backend roles exist
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.AdminPanelSettings, contentDescription = null,
+                                tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Admin Panel", color = R2.TextPrimary,
+                                    fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                )
+                                MetaText(
+                                    "Local preview mode — server roles arrive with Supabase.",
+                                    color = R2.TextMuted, size = 11
+                                )
+                            }
+                            Switch(
+                                checked = state.adminMode,
+                                onCheckedChange = {
+                                    state.adminMode = it
+                                    state.saveSettings()
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = R2.OnAccent,
+                                    checkedTrackColor = R2.Accent,
+                                    uncheckedThumbColor = R2.TextSecondary,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                                    uncheckedBorderColor = R2.GlassBorder
+                                )
+                            )
+                        }
+                        if (state.adminMode) {
+                            Spacer(Modifier.height(8.dp))
+                            SettingChoiceRow(
+                                icon = Icons.Filled.Person,
+                                title = "Admin Role",
+                                value = state.adminRole.label,
+                                options = AdminRole.values().map { it.label }
+                            ) { label ->
+                                state.adminRole = AdminRole.values().first { it.label == label }
+                                state.saveSettings()
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            GlassButton(
+                                text = "Open Admin Panel",
+                                icon = Icons.Filled.AdminPanelSettings,
+                                filled = true,
+                                onClick = onAdmin,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -369,10 +430,10 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 1.0.0. Premium cinematic streaming with a black Liquid Glass interface. " +
-                                "Catalog titles in this build are original R2 PRO previews; licensed movies and " +
-                                "anime connect in the streaming stage. Account sync (Supabase) and TMDB metadata " +
-                                "are staged next — nothing here pretends to be connected before it is.",
+                            "Version 1.1.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                                "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
+                                "Supabase sync, TMDB metadata and licensed streaming activate when their " +
+                                "credentials are configured — nothing pretends to be connected before it is.",
                             color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp
                         )
                     }
@@ -492,7 +553,14 @@ private fun SettingChoiceRow(
 // ---------------------------------------------------------------------------
 
 @Composable
-fun SignInScreen(onSignIn: () -> Unit) {
+fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf(state.accountEmail ?: "") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val configured = SupabaseClient.configured
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -511,26 +579,89 @@ fun SignInScreen(onSignIn: () -> Unit) {
                 "YOUR CINEMA. YOUR WORLD.", color = R2.TextSecondary, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, letterSpacing = 3.sp
             )
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(36.dp))
             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, strong = true) {
                 Column(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    GlassAvatar("Gyan", size = 72.dp)
+                    GlassAvatar("Gyan", size = 64.dp)
                     Spacer(Modifier.height(14.dp))
-                    Text("Welcome back, Gyan", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Welcome back, Gyan", color = R2.TextPrimary,
+                        fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "This build uses a local profile on this device. " +
-                            "Cloud sign-in arrives with Supabase in Stage 3 — no fake account, no password needed here.",
+                        if (configured) {
+                            "Sign in with your R2 PRO account to sync your library."
+                        } else {
+                            "Cloud sign-in is NOT CONFIGURED yet (Supabase project needed). " +
+                                "Email fields below activate once it is connected — " +
+                                "until then, continue with your local profile."
+                        },
                         color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp
                     )
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(18.dp))
+                    GlassTextField(
+                        value = email, onValueChange = { email = it },
+                        label = "Email", modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    GlassTextField(
+                        value = password, onValueChange = { password = it },
+                        label = "Password", password = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    status?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(it, color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                    Spacer(Modifier.height(18.dp))
                     GlassButton(
-                        text = "Continue as Gyan",
+                        text = if (busy) "Please wait..." else "Sign In with Email",
                         icon = Icons.Filled.Person,
-                        filled = true,
+                        filled = configured,
+                        onClick = {
+                            if (!configured) {
+                                status = "Supabase NOT CONFIGURED — add project URL + anon key first."
+                            } else if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    state.signInEmail(email, password)
+                                        .onSuccess { onSignIn() }
+                                        .onFailure { status = it.message ?: "Sign in failed" }
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassButton(
+                        text = "Create Account",
+                        onClick = {
+                            if (!configured) {
+                                status = "Supabase NOT CONFIGURED — add project URL + anon key first."
+                            } else if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    state.signUpEmail(email, password)
+                                        .onSuccess { message ->
+                                            status = message
+                                            if (state.authSession != null) onSignIn()
+                                        }
+                                        .onFailure { status = it.message ?: "Sign up failed" }
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassButton(
+                        text = "Continue as Gyan (Local)",
+                        filled = !configured,
                         onClick = onSignIn,
                         modifier = Modifier.fillMaxWidth()
                     )

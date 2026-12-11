@@ -7,7 +7,8 @@ import com.gyan.r2pro.data.EntitlementManager
 import com.gyan.r2pro.data.Regions
 
 import android.app.Activity
-import android.app.PictureInPictureModeChangedInfo
+import androidx.activity.ComponentActivity
+import androidx.core.app.PictureInPictureModeChangedInfo
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
@@ -1103,7 +1104,8 @@ fun PlayerScreen(
 
     val activity = remember(context) { context.findActivity() }
     DisposableEffect(activity) {
-        if (activity == null) {
+        val componentActivity = activity as? ComponentActivity
+        if (activity == null || componentActivity == null) {
             onDispose { }
         } else {
             inPip = activity.isInPictureInPictureMode
@@ -1111,11 +1113,11 @@ fun PlayerScreen(
                 inPip = info.isInPictureInPictureMode
                 if (inPip) controlsVisible = false
             }
-            activity.addOnPictureInPictureModeChangedListener(
+            componentActivity.addOnPictureInPictureModeChangedListener(
                 ContextCompat.getMainExecutor(context), listener
             )
             onDispose {
-                activity.removeOnPictureInPictureModeChangedListener(listener)
+                componentActivity.removeOnPictureInPictureModeChangedListener(listener)
             }
         }
     }

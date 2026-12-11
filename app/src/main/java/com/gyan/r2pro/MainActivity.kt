@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.content.res.Configuration
 import android.os.Bundle
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +63,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.gyan.r2pro.R
 import com.gyan.r2pro.data.AppState
+import com.gyan.r2pro.data.NotificationKind
 import com.gyan.r2pro.data.TitleItem
 import com.gyan.r2pro.ui.AdminScreen
 import com.gyan.r2pro.ui.CinematicBackground
@@ -84,6 +90,13 @@ import com.gyan.r2pro.ui.R2
 import com.gyan.r2pro.ui.R2ProTheme
 import com.gyan.r2pro.ui.SearchScreen
 import com.gyan.r2pro.ui.SignInScreen
+import com.gyan.r2pro.ui.CommunityScreen
+import com.gyan.r2pro.ui.DownloadsScreen
+import com.gyan.r2pro.ui.ProfilesScreen
+import com.gyan.r2pro.ui.ProfilePickerScreen
+import com.gyan.r2pro.ui.LocalReducedMotion
+import com.gyan.r2pro.ui.LocalHighContrast
+import com.gyan.r2pro.ui.LocalDataSaver
 import com.gyan.r2pro.ui.TitleArtwork
 
 class MainActivity : ComponentActivity() {
@@ -126,12 +139,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Filled.Home),
-    EXPLORE("Explore", Icons.Filled.Explore),
-    SEARCH("Search", Icons.Filled.Search),
-    MY_LIST("My List", Icons.Filled.Bookmark),
-    PROFILE("Profile", Icons.Filled.Person)
+private enum class Tab(val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.nav_home, Icons.Filled.Home),
+    EXPLORE(R.string.nav_explore, Icons.Filled.Explore),
+    SEARCH(R.string.nav_search, Icons.Filled.Search),
+    MY_LIST(R.string.nav_my_list, Icons.Filled.Bookmark),
+    PROFILE(R.string.nav_profile, Icons.Filled.Person)
 }
 
 private sealed interface Screen {
@@ -140,6 +153,9 @@ private sealed interface Screen {
     data class Player(val titleId: String, val episode: Int, val fromTab: Tab, val fromDetails: Boolean) : Screen
     data object Admin : Screen
     data object Membership : Screen
+    data object Community : Screen
+    data object Downloads : Screen
+    data object Profiles : Screen
 }
 
 @Composable
@@ -155,6 +171,9 @@ private fun R2ProApp() {
         is Screen.Player -> s.fromTab
         is Screen.Admin -> Tab.PROFILE
         is Screen.Membership -> Tab.PROFILE
+        is Screen.Community -> Tab.PROFILE
+        is Screen.Downloads -> Tab.MY_LIST
+        is Screen.Profiles -> Tab.PROFILE
     }
 
     fun openDetails(item: TitleItem) {
@@ -174,6 +193,24 @@ private fun R2ProApp() {
         )
     }
 
+    // Stage 15: apply the selected UI language (English/Hindi ship now)
+    // by wrapping the context; string resources resolve from values-hi.
+    val baseContext = LocalContext.current
+    val localizedContext = remember(state.appLanguage) {
+        val locale = Locale(state.appLanguage)
+        val config = Configuration(baseContext.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        baseContext.createConfigurationContext(config)
+    }
+    var pickerDone by remember { mutableStateOf(false) }
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalReducedMotion provides state.reducedMotion,
+        LocalHighContrast provides state.highContrastText,
+        LocalDataSaver provides state.dataSaver
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         CinematicBackground()
 
@@ -189,9 +226,17 @@ private fun R2ProApp() {
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
-                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                    scaleIn(initialScale = 0.985f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)))
-                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)))
+                if (state.reducedMotion) {
+                    fadeIn(spring(stiffness = Spring.StiffnessHigh))
+                        .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessHigh)))
+                } else {
+                    (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                        scaleIn(
+                            initialScale = 0.985f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                        ))
+                        .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMediumLow)))
+                }
             },
             label = "screenTransition"
         ) { target ->
@@ -207,13 +252,20 @@ private fun R2ProApp() {
                     )
                     Tab.EXPLORE -> ExploreScreen(state = state, onOpen = ::openDetails)
                     Tab.SEARCH -> SearchScreen(state = state, onOpen = ::openDetails)
-                    Tab.MY_LIST -> MyListScreen(state = state, onOpen = ::openDetails, onPlay = ::play)
+                    Tab.MY_LIST -> MyListScreen(
+                        state = state, onOpen = ::openDetails, onPlay = ::play,
+                        onDownloads = { screen = Screen.Downloads },
+                        onCommunity = { screen = Screen.Community }
+                    )
                     Tab.PROFILE -> ProfileScreen(
                         state = state,
                         onOpen = ::openDetails,
                         onSignOut = { state.signOut() },
                         onAdmin = { screen = Screen.Admin },
-                        onMembership = { screen = Screen.Membership }
+                        onMembership = { screen = Screen.Membership },
+                        onCommunity = { screen = Screen.Community },
+                        onDownloads = { screen = Screen.Downloads },
+                        onProfiles = { screen = Screen.Profiles }
                     )
                 }
 
@@ -267,11 +319,44 @@ private fun R2ProApp() {
                         onBack = { screen = Screen.TabScreen(Tab.PROFILE) }
                     )
                 }
+
+                is Screen.Community -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.PROFILE) }
+                    CommunityScreen(
+                        state = state,
+                        onBack = { screen = Screen.TabScreen(Tab.PROFILE) },
+                        onOpen = { item -> screen = Screen.Details(item.id, Tab.PROFILE) },
+                        onPlay = ::play,
+                        onMembership = { screen = Screen.Membership }
+                    )
+                }
+
+                is Screen.Downloads -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.MY_LIST) }
+                    DownloadsScreen(
+                        state = state,
+                        onBack = { screen = Screen.TabScreen(Tab.MY_LIST) },
+                        onOpen = { item -> screen = Screen.Details(item.id, Tab.MY_LIST) },
+                        onPlay = ::play,
+                        onMembership = { screen = Screen.Membership }
+                    )
+                }
+
+                is Screen.Profiles -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.PROFILE) }
+                    ProfilesScreen(
+                        state = state,
+                        onBack = { screen = Screen.TabScreen(Tab.PROFILE) },
+                        onMembership = { screen = Screen.Membership }
+                    )
+                }
             }
         }
 
         // Floating Liquid Glass dock (hidden in player and admin)
-        if (screen !is Screen.Player && screen !is Screen.Admin && screen !is Screen.Membership) {
+        if (screen !is Screen.Player && screen !is Screen.Admin && screen !is Screen.Membership &&
+            screen !is Screen.Community && screen !is Screen.Downloads && screen !is Screen.Profiles
+        ) {
             GlassDock(
                 current = currentTab,
                 onSelect = { tab -> screen = Screen.TabScreen(tab) },
@@ -292,6 +377,18 @@ private fun R2ProApp() {
                 }
             )
         }
+
+        // Stage 12: optional "Who is watching?" gate on launch.
+        if (state.profilePickerOnLaunch && state.profiles.size > 1 && !pickerDone) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(R2.Bg.copy(alpha = 0.92f))
+            ) {
+                ProfilePickerScreen(state = state, onPicked = { pickerDone = true })
+            }
+        }
+    }
     }
 }
 
@@ -344,7 +441,7 @@ private fun GlassDock(
             ) {
                 Icon(
                     imageVector = tab.icon,
-                    contentDescription = tab.label,
+                    contentDescription = stringResource(tab.labelRes),
                     tint = if (selected) R2.TextPrimary else R2.TextMuted,
                     modifier = Modifier
                         .size(23.dp)
@@ -352,7 +449,7 @@ private fun GlassDock(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = tab.label,
+                    text = stringResource(tab.labelRes),
                     color = if (selected) R2.TextPrimary else R2.TextMuted,
                     fontSize = 10.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
@@ -362,17 +459,20 @@ private fun GlassDock(
     }
 }
 
-/** Glass notifications sheet: new episodes + recently added titles. */
+/**
+ * Stage 11 notifications center: real local notifications (new arrivals,
+ * new episodes, plan expiry, party invites, download completions) with
+ * unread state, mark-read and dismiss. Push delivery needs FCM + backend
+ * (NOT CONFIGURED) and is labelled as such.
+ */
 @Composable
 private fun NotificationsDialog(
     state: AppState,
     onDismiss: () -> Unit,
     onOpen: (TitleItem) -> Unit
 ) {
-    val fresh = state.publishedTitles
-        .filter { it.addedDaysAgo <= 7 }
-        .sortedBy { it.addedDaysAgo }
-        .take(6)
+    androidx.compose.runtime.LaunchedEffect(Unit) { state.refreshNotifications() }
+    val notifications = state.notifications
 
     Dialog(onDismissRequest = onDismiss) {
         GlassCard(cornerRadius = 28.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
@@ -384,57 +484,148 @@ private fun NotificationsDialog(
                     )
                     Spacer(Modifier.width(9.dp))
                     Text(
-                        "Notifications", color = R2.TextPrimary, fontSize = 18.sp,
+                        stringResource(R.string.home_notifications),
+                        color = R2.TextPrimary, fontSize = 18.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                     )
-                    GlassIconButton(Icons.Filled.Close, "Close", onClick = onDismiss, size = 36.dp, iconSize = 18.dp)
+                    if (state.unreadNotificationCount > 0) {
+                        Text(
+                            "${state.unreadNotificationCount} new",
+                            color = R2.OnAccent, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(R2.Accent)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    GlassIconButton(
+                        Icons.Filled.Close, "Close",
+                        onClick = onDismiss, size = 36.dp, iconSize = 18.dp
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
                 MetaText(
-                    if (state.notificationsOn) "New episodes and fresh arrivals for you."
-                    else "Notifications are off in Profile settings — showing recent arrivals anyway."
+                    when {
+                        !state.notificationsOn ->
+                            "Notifications are off in Profile settings."
+                        else -> "New episodes, arrivals, plan and download updates. " +
+                            "Push delivery activates with the backend (NOT CONFIGURED)."
+                    }
                 )
-                Spacer(Modifier.height(16.dp))
-                fresh.forEach { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpen(item) }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TitleArtwork(
-                            item,
+                Spacer(Modifier.height(14.dp))
+
+                if (notifications.isEmpty()) {
+                    MetaText(
+                        "Nothing here yet. New arrivals and updates will appear here.",
+                        color = R2.TextMuted
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.height(380.dp)
+                ) {
+                    items(notifications.size) { index ->
+                        val notification = notifications[index]
+                        val item = notification.titleId?.let { state.findTitle(it) }
+                        Row(
                             modifier = Modifier
-                                .width(54.dp)
-                                .height(76.dp),
-                            showTitle = false,
-                            cornerRadius = 12
-                        )
-                        Spacer(Modifier.width(13.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                item.title, color = R2.TextPrimary, fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            MetaText(
-                                when {
-                                    item.isEpisodic && item.addedDaysAgo <= 3 ->
-                                        "New episodes available • ${item.genres.firstOrNull() ?: ""}"
-                                    item.addedDaysAgo == 0 -> "Added today"
-                                    item.addedDaysAgo == 1 -> "Added yesterday"
-                                    else -> "Added ${item.addedDaysAgo} days ago"
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    state.markNotificationRead(notification.id)
+                                    if (item != null) onOpen(item)
                                 }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (item != null) {
+                                TitleArtwork(
+                                    item,
+                                    modifier = Modifier.width(48.dp).height(68.dp),
+                                    showTitle = false,
+                                    cornerRadius = 12
+                                )
+                                Spacer(Modifier.width(12.dp))
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(R2.GlassStrong)
+                                        .border(1.dp, R2.GlassBorder, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Notifications,
+                                        contentDescription = null,
+                                        tint = R2.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    notification.title, color = R2.TextPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (notification.read) {
+                                        FontWeight.Medium
+                                    } else FontWeight.Bold,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                MetaText(notification.body)
+                                Spacer(Modifier.height(2.dp))
+                                MetaText(
+                                    when (notification.kind) {
+                                        NotificationKind.NEW_EPISODE -> "New episode"
+                                        NotificationKind.NEW_ARRIVAL -> "New arrival"
+                                        NotificationKind.PLAN_EXPIRY -> "Membership"
+                                        NotificationKind.PARTY -> "Watch Party"
+                                        NotificationKind.DOWNLOAD -> "Download"
+                                        NotificationKind.SYSTEM -> "R2 PRO"
+                                    },
+                                    color = R2.TextMuted, size = 11
+                                )
+                            }
+                            if (!notification.read) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(R2.Accent)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Dismiss notification",
+                                tint = R2.TextMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable {
+                                        state.dismissNotification(notification.id)
+                                    }
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(R2.Accent)
+                    }
+                }
+
+                if (notifications.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Mark All Read",
+                            onClick = { state.markAllNotificationsRead() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Clear All",
+                            onClick = { state.clearNotifications() },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }

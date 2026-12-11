@@ -15,7 +15,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -32,11 +34,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -49,10 +53,13 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,11 +166,52 @@ private sealed interface Screen {
     data object Profiles : Screen
 }
 
+/** Persists navigation across process death instead of resetting to Home. */
+private val ScreenSaver = listSaver<Screen, Any>(
+    save = { screen ->
+        when (screen) {
+            is Screen.TabScreen -> listOf("tab", screen.tab.name)
+            is Screen.Details -> listOf("details", screen.titleId, screen.fromTab.name)
+            is Screen.Player -> listOf(
+                "player", screen.titleId, screen.episode,
+                screen.fromTab.name, screen.fromDetails
+            )
+            is Screen.Admin -> listOf("admin")
+            is Screen.Membership -> listOf("membership")
+            is Screen.Community -> listOf("community")
+            is Screen.Downloads -> listOf("downloads")
+            is Screen.Profiles -> listOf("profiles")
+        }
+    },
+    restore = { values ->
+        fun tabAt(index: Int): Tab =
+            runCatching { Tab.valueOf(values.getOrNull(index) as? String ?: "") }
+                .getOrDefault(Tab.HOME)
+        when (values.getOrNull(0) as? String) {
+            "details" -> Screen.Details(values.getOrNull(1) as? String ?: "", tabAt(2))
+            "player" -> Screen.Player(
+                titleId = values.getOrNull(1) as? String ?: "",
+                episode = values.getOrNull(2) as? Int ?: 0,
+                fromTab = tabAt(3),
+                fromDetails = values.getOrNull(4) as? Boolean ?: false
+            )
+            "admin" -> Screen.Admin
+            "membership" -> Screen.Membership
+            "community" -> Screen.Community
+            "downloads" -> Screen.Downloads
+            "profiles" -> Screen.Profiles
+            else -> Screen.TabScreen(tabAt(1))
+        }
+    }
+)
+
 @Composable
 private fun R2ProApp() {
     val context = LocalContext.current
     val state = remember { AppState(context.applicationContext) }
-    var screen by remember { mutableStateOf<Screen>(Screen.TabScreen(Tab.HOME)) }
+    var screen by rememberSaveable(stateSaver = ScreenSaver) {
+        mutableStateOf<Screen>(Screen.TabScreen(Tab.HOME))
+    }
     var showNotifications by remember { mutableStateOf(false) }
 
     val currentTab = when (val s = screen) {
@@ -197,14 +245,14 @@ private fun R2ProApp() {
     // Stage 15: apply the selected UI language (English/Hindi ship now)
     // by wrapping the context; string resources resolve from values-hi.
     val baseContext = LocalContext.current
-    val localizedContext = remember(state.appLanguage) {
+    val localizedContext = remember(state.appLanguage, baseContext) {
         val locale = Locale(state.appLanguage)
         val config = Configuration(baseContext.resources.configuration)
         config.setLocale(locale)
         config.setLayoutDirection(locale)
         baseContext.createConfigurationContext(config)
     }
-    var pickerDone by remember { mutableStateOf(false) }
+    var pickerDone by rememberSaveable { mutableStateOf(false) }
 
     CompositionLocalProvider(
         LocalContext provides localizedContext,
@@ -224,10 +272,17 @@ private fun R2ProApp() {
             return@Box
         }
 
+        BackHandler(
+            enabled = screen is Screen.TabScreen &&
+                (screen as Screen.TabScreen).tab != Tab.HOME
+        ) { screen = Screen.TabScreen(Tab.HOME) }
+
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
-                if (state.reducedMotion) {
+                if (initialState is Screen.Player || targetState is Screen.Player) {
+                    fadeIn(tween(120)).togetherWith(fadeOut(tween(120)))
+                } else if (state.reducedMotion) {
                     fadeIn(spring(stiffness = Spring.StiffnessHigh))
                         .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessHigh)))
                 } else {
@@ -272,6 +327,11 @@ private fun R2ProApp() {
 
                 is Screen.Details -> {
                     val item = state.findTitle(target.titleId)
+                    LaunchedEffect(target.titleId, item == null) {
+                        if (item == null && screen == target) {
+                            screen = Screen.TabScreen(target.fromTab)
+                        }
+                    }
                     BackHandler { screen = Screen.TabScreen(target.fromTab) }
                     if (item != null) {
                         DetailsScreen(
@@ -292,6 +352,9 @@ private fun R2ProApp() {
                         } else {
                             Screen.TabScreen(target.fromTab)
                         }
+                    }
+                    LaunchedEffect(target.titleId, item == null) {
+                        if (item == null && screen == target) goBack()
                     }
                     BackHandler { goBack() }
                     if (item != null) {
@@ -360,6 +423,7 @@ private fun R2ProApp() {
         ) {
             GlassDock(
                 current = currentTab,
+                reducedMotion = state.reducedMotion,
                 onSelect = { tab -> screen = Screen.TabScreen(tab) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -381,10 +445,14 @@ private fun R2ProApp() {
 
         // Stage 12: optional "Who is watching?" gate on launch.
         if (state.profilePickerOnLaunch && state.profiles.size > 1 && !pickerDone) {
+            val pickerInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(R2.Bg.copy(alpha = 0.92f))
+                    .clickable(
+                        interactionSource = pickerInteraction, indication = null
+                    ) { /* consume touches while the picker is up */ }
             ) {
                 ProfilePickerScreen(state = state, onPicked = { pickerDone = true })
             }
@@ -397,6 +465,7 @@ private fun R2ProApp() {
 @Composable
 private fun GlassDock(
     current: Tab,
+    reducedMotion: Boolean,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -423,11 +492,15 @@ private fun GlassDock(
         Tab.values().forEach { tab ->
             val selected = tab == current
             val scale by animateFloatAsState(
-                targetValue = if (selected) 1.08f else 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
+                targetValue = if (selected && !reducedMotion) 1.08f else 1f,
+                animationSpec = if (reducedMotion) {
+                    snap()
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                },
                 label = "dockScale"
             )
             val interaction = remember { MutableInteractionSource() }
@@ -526,10 +599,9 @@ private fun NotificationsDialog(
                 }
 
                 androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.height(380.dp)
+                    modifier = Modifier.heightIn(max = 380.dp)
                 ) {
-                    items(notifications.size) { index ->
-                        val notification = notifications[index]
+                    items(notifications, key = { it.id }) { notification ->
                         val item = notification.titleId?.let { state.findTitle(it) }
                         Row(
                             modifier = Modifier
@@ -601,16 +673,22 @@ private fun NotificationsDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                             }
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = "Dismiss notification",
-                                tint = R2.TextMuted,
+                            Box(
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
                                     .clickable {
                                         state.dismissNotification(notification.id)
-                                    }
-                            )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Dismiss notification",
+                                    tint = R2.TextMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

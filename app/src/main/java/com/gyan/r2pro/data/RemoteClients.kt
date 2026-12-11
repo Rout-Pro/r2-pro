@@ -57,7 +57,22 @@ internal object Http {
             if (body != null) conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            // Bounded read: an unbounded readText() OOMs on a huge/malicious
+            // response. Metadata/auth payloads are far below this cap.
+            val text = stream?.use { input ->
+                val limit = 8 * 1024 * 1024
+                val buffer = ByteArray(32 * 1024)
+                val out = java.io.ByteArrayOutputStream()
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (out.size() + read > limit) {
+                        throw ApiException(status, "Response too large")
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.toString(Charsets.UTF_8.name())
+            } ?: ""
             status to text
         } finally {
             conn.disconnect()
@@ -80,19 +95,40 @@ private fun apiError(status: Int, body: String): ApiException {
     return ApiException(status, message)
 }
 
-/** Disk + memory cache for metadata responses (Stage 4). */
+/**
+ * Disk + memory cache for metadata responses (Stage 4).
+ * Thread-safe (clients call from IO coroutines), memory-capped LRU,
+ * SHA-256 file names (the old 32-bit hashCode names collided across
+ * different search queries and returned the wrong payload), atomic disk
+ * writes, and disk pruning so per-query files cannot grow forever.
+ * Callers must invoke get/put off the main thread (clients wrap in IO).
+ */
 class MetadataCache(context: Context) {
     private val dir = File(context.cacheDir, "metadata_cache").apply { mkdirs() }
-    private val memory = mutableMapOf<String, Pair<Long, String>>()
+    private val memory = object : LinkedHashMap<String, Pair<Long, String>>(
+        64, 0.75f, true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, Pair<Long, String>>
+        ): Boolean = size > 64
+    }
+
+    private fun fileFor(key: String): File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+        return File(dir, digest.joinToString("") { "%02x".format(it) } + ".json")
+    }
 
     fun get(key: String, ttlMs: Long = 6 * 60 * 60 * 1000L): String? {
         val now = System.currentTimeMillis()
-        memory[key]?.let { (at, value) -> if (now - at < ttlMs) return value }
-        val file = File(dir, key.hashCode().toString() + ".json")
+        synchronized(memory) {
+            memory[key]?.let { (at, value) -> if (now - at < ttlMs) return value }
+        }
+        val file = fileFor(key)
         if (file.exists() && now - file.lastModified() < ttlMs) {
             val text = runCatching { file.readText() }.getOrNull()
             if (text != null) {
-                memory[key] = file.lastModified() to text
+                synchronized(memory) { memory[key] = file.lastModified() to text }
                 return text
             }
         }
@@ -100,8 +136,27 @@ class MetadataCache(context: Context) {
     }
 
     fun put(key: String, value: String) {
-        memory[key] = System.currentTimeMillis() to value
-        runCatching { File(dir, key.hashCode().toString() + ".json").writeText(value) }
+        synchronized(memory) { memory[key] = System.currentTimeMillis() to value }
+        runCatching {
+            val target = fileFor(key)
+            val tmp = File(dir, target.name + ".tmp")
+            tmp.writeText(value)
+            if (!tmp.renameTo(target)) {
+                target.writeText(value)
+                tmp.delete()
+            }
+            // Prune oldest files beyond the cap (one file per search query).
+            val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }
+            if (files != null && files.size > 100) {
+                files.sortedBy { it.lastModified() }
+                    .take(files.size - 100).forEach { it.delete() }
+            }
+        }
+    }
+
+    fun evict(key: String) {
+        synchronized(memory) { memory.remove(key) }
+        runCatching { fileFor(key).delete() }
     }
 }
 
@@ -109,9 +164,17 @@ class MetadataCache(context: Context) {
 object SecureStore {
     private const val ALIAS = "r2pro_session_key"
 
+    // Cached: loading the KeyStore on every encrypt/decrypt (which happens
+    // on every state save) is needless main-thread-adjacent work.
+    @Volatile private var cachedKey: SecretKey? = null
+
     private fun key(): SecretKey {
+        cachedKey?.let { return it }
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let {
+            cachedKey = it.secretKey
+            return it.secretKey
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -122,7 +185,7 @@ object SecureStore {
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .build()
         )
-        return generator.generateKey()
+        return generator.generateKey().also { cachedKey = it }
     }
 
     fun encrypt(plain: String): String? = runCatching {
@@ -135,6 +198,7 @@ object SecureStore {
 
     fun decrypt(stored: String): String? = runCatching {
         val parts = stored.split(":", limit = 2)
+        if (parts.size != 2) return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(
             Cipher.DECRYPT_MODE, key(),
@@ -168,8 +232,17 @@ object SupabaseClient {
         if (!configured) throw ApiException(0, "Supabase NOT CONFIGURED — add project URL + anon key")
     }
 
-    private fun parseSession(body: String, fallbackEmail: String): AuthSession {
-        val o = JSONObject(body)
+    private fun parseSession(
+        body: String, fallbackEmail: String, requireToken: Boolean = false
+    ): AuthSession {
+        val o = try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw ApiException(0, "Unexpected response from auth server")
+        }
+        if (requireToken && o.optString("access_token").isBlank()) {
+            throw ApiException(0, "Auth server returned no session token")
+        }
         val user = o.optJSONObject("user")
         return AuthSession(
             userId = user?.optString("id") ?: "",
@@ -196,7 +269,7 @@ object SupabaseClient {
             JSONObject().put("email", email).put("password", password).toString()
         )
         if (status !in 200..299) throw apiError(status, body)
-        return parseSession(body, email)
+        return parseSession(body, email, requireToken = true)
     }
 
     suspend fun refresh(refreshToken: String): AuthSession {
@@ -206,7 +279,7 @@ object SupabaseClient {
             JSONObject().put("refresh_token", refreshToken).toString()
         )
         if (status !in 200..299) throw apiError(status, body)
-        return parseSession(body, "")
+        return parseSession(body, "", requireToken = true)
     }
 
     suspend fun signOut(accessToken: String) {
@@ -238,7 +311,11 @@ object SupabaseClient {
         requireConfigured()
         val (status, body) = Http.request("GET", "$base/rest/v1/$table?$query", headers(accessToken))
         if (status !in 200..299) throw apiError(status, body)
-        return JSONArray(body)
+        return try {
+            JSONArray(body)
+        } catch (e: Exception) {
+            throw ApiException(status, "Unexpected response from server")
+        }
     }
 
     /**
@@ -254,9 +331,16 @@ object SupabaseClient {
             JSONObject().put("titleId", titleId).put("episode", episode).toString()
         )
         if (status !in 200..299) throw apiError(status, body)
-        val o = JSONObject(body)
+        val o = try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw ApiException(status, "Unexpected response from playback service")
+        }
         val url = o.optString("url")
         if (url.isBlank()) throw ApiException(status, "No licensed playback asset for this title")
+        if (!url.startsWith("https://")) {
+            throw ApiException(status, "Licensed playback URL must be https://")
+        }
         return VideoSource(url = url, isSample = false, label = "Licensed stream")
     }
 }
@@ -283,14 +367,30 @@ object TmdbClient {
     private suspend fun get(path: String, cache: MetadataCache?): JSONObject {
         if (!configured) throw ApiException(0, "TMDB NOT CONFIGURED — add a TMDB API key")
         val cacheKey = "tmdb:$path"
-        cache?.get(cacheKey)?.let { return JSONObject(it) }
+        // Cache disk IO must not run on the caller's (main) thread, and a
+        // corrupt cache entry must fall through to the network, not crash.
+        if (cache != null) {
+            val cached = withContext(Dispatchers.IO) { cache.get(cacheKey) }
+            if (cached != null) {
+                try {
+                    return JSONObject(cached)
+                } catch (e: Exception) {
+                    withContext(Dispatchers.IO) { cache.evict(cacheKey) }
+                }
+            }
+        }
         val sep = if (path.contains("?")) "&" else "?"
         val (status, body) = Http.request(
             "GET", "$BASE$path${sep}api_key=${Http.enc(BackendConfig.TMDB_API_KEY)}"
         )
         if (status !in 200..299) throw apiError(status, body)
-        cache?.put(cacheKey, body)
-        return JSONObject(body)
+        val parsed = try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw ApiException(status, "Unexpected response from TMDB")
+        }
+        if (cache != null) withContext(Dispatchers.IO) { cache.put(cacheKey, body) }
+        return parsed
     }
 
     private fun mapResult(o: JSONObject, forcedType: ContentType?): TitleItem? {
@@ -301,7 +401,7 @@ object TmdbClient {
             else -> return null
         }
         val id = o.optInt("id")
-        if (id == 0) return null
+        if (id <= 0) return null
         val title = o.optString("title").ifBlank { o.optString("name") }
         if (title.isBlank()) return null
         val date = o.optString("release_date").ifBlank { o.optString("first_air_date") }
@@ -322,9 +422,10 @@ object TmdbClient {
             description = o.optString("overview").ifBlank { "No synopsis available from TMDB." },
             year = date.take(4).toIntOrNull() ?: 0,
             genres = genres.ifEmpty { listOf("Drama") },
-            rating = (o.optDouble("vote_average", 0.0) * 10).toInt() / 10.0,
+            rating = ((o.optDouble("vote_average", 0.0).takeIf { it.isFinite() } ?: 0.0)
+                .coerceIn(0.0, 10.0) * 10).toInt() / 10.0,
             runtimeMin = o.optInt("runtime").takeIf { it > 0 },
-            seasons = o.optInt("number_of_seasons"),
+            seasons = o.optInt("number_of_seasons").coerceAtLeast(0),
             episodes = emptyList(),
             language = o.optString("original_language", "en").uppercase(),
             ageRating = if (o.optBoolean("adult")) "18+" else "13+",
@@ -342,7 +443,10 @@ object TmdbClient {
 
     private fun mapResults(root: JSONObject, forcedType: ContentType?): List<TitleItem> {
         val results = root.optJSONArray("results") ?: return emptyList()
-        return (0 until results.length()).mapNotNull { mapResult(results.getJSONObject(it), forcedType) }
+        // optJSONObject: one malformed element must not crash the whole page.
+        return (0 until results.length()).mapNotNull { i ->
+            results.optJSONObject(i)?.let { mapResult(it, forcedType) }
+        }
     }
 
     suspend fun trending(cache: MetadataCache? = null): List<TitleItem> =
@@ -392,7 +496,7 @@ object TmdbClient {
                     ?: continue
                 val eps = seasonRoot.optJSONArray("episodes") ?: continue
                 for (i in 0 until eps.length()) {
-                    val e = eps.getJSONObject(i)
+                    val e = eps.optJSONObject(i) ?: continue
                     episodes += Episode(
                         number = e.optInt("episode_number", i + 1),
                         title = e.optString("name").ifBlank { "Episode ${i + 1}" },
@@ -441,7 +545,9 @@ object AniListClient {
 
     private suspend fun fetch(search: String?, cache: MetadataCache?): List<TitleItem> {
         val cacheKey = "anilist:${search ?: "trending"}"
-        val cached = cache?.get(cacheKey)
+        val cached = if (cache != null) {
+            withContext(Dispatchers.IO) { cache.get(cacheKey) }
+        } else null
         val body = if (cached != null) cached else {
             val variables = JSONObject().put("page", 1)
             if (!search.isNullOrBlank()) variables.put("search", search)
@@ -450,14 +556,22 @@ object AniListClient {
                 "POST", BackendConfig.ANILIST_ENDPOINT, emptyMap(), payload.toString()
             )
             if (status !in 200..299) throw apiError(status, text)
-            cache?.put(cacheKey, text)
+            if (cache != null) withContext(Dispatchers.IO) { cache.put(cacheKey, text) }
             text
         }
-        val media = JSONObject(body).optJSONObject("data")
-            ?.optJSONObject("Page")?.optJSONArray("media") ?: return emptyList()
+        val media = try {
+            JSONObject(body).optJSONObject("data")
+                ?.optJSONObject("Page")?.optJSONArray("media")
+        } catch (e: Exception) {
+            if (cache != null && cached != null) {
+                withContext(Dispatchers.IO) { cache.evict(cacheKey) }
+            }
+            throw ApiException(0, "Unexpected response from AniList")
+        } ?: return emptyList()
         return (0 until media.length()).mapNotNull { i ->
-            val o = media.getJSONObject(i)
+            val o = media.optJSONObject(i) ?: return@mapNotNull null
             val id = o.optInt("id")
+            if (id <= 0) return@mapNotNull null
             val titleObj = o.optJSONObject("title")
             val title = titleObj?.optString("english")?.takeIf { it.isNotBlank() }
                 ?: titleObj?.optString("romaji") ?: return@mapNotNull null
@@ -476,7 +590,7 @@ object AniListClient {
                     .ifBlank { "No synopsis available from AniList." },
                 year = o.optInt("seasonYear"),
                 genres = (listOf("Animation") + genres).distinct().take(4),
-                rating = o.optInt("averageScore") / 10.0,
+                rating = (o.optInt("averageScore") / 10.0).coerceIn(0.0, 10.0),
                 runtimeMin = null,
                 seasons = 1,
                 episodes = (1..minOf(epCount, 50)).map { n ->
@@ -518,7 +632,7 @@ object LocalPlaybackProvider : PlaybackSourceProvider {
         when {
             item.availability == Availability.SAMPLE_PREVIEW -> StreamingConfig.sampleSource
             item.availability == Availability.LICENSED_AVAILABLE &&
-                !item.videoAssetUrl.isNullOrBlank() ->
+                item.videoAssetUrl?.startsWith("https://") == true ->
                 VideoSource(item.videoAssetUrl, isSample = false, label = "Licensed stream")
             else -> null
         }

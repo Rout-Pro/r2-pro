@@ -70,9 +70,9 @@ object Plans {
             features = listOf(
                 PlanFeature("Everything in Free", true),
                 PlanFeature("Playback quality up to 1080p Full HD", true),
-                PlanFeature("Offline downloads (licensed titles)", false),
-                PlanFeature("Watch Party with friends", false),
-                PlanFeature("Up to 3 profiles", false)
+                PlanFeature("Offline downloads (licensed/sample titles)", true),
+                PlanFeature("Watch Party hosting (realtime sync needs backend)", true),
+                PlanFeature("Up to 3 profiles", true)
             )
         ),
         PlanDefinition(
@@ -84,9 +84,9 @@ object Plans {
             features = listOf(
                 PlanFeature("Everything in Premium", true),
                 PlanFeature("Highest available quality (4K when licensed assets land)", false),
-                PlanFeature("Offline downloads on more devices", false),
-                PlanFeature("Watch Party hosting + larger parties", false),
-                PlanFeature("Up to 5 profiles", false),
+                PlanFeature("Offline downloads at highest quality", true),
+                PlanFeature("Watch Party hosting (realtime sync needs backend)", true),
+                PlanFeature("Up to 5 profiles", true),
                 PlanFeature("Priority support", false)
             )
         )

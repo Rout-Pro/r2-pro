@@ -3,7 +3,7 @@
 **YOUR CINEMA. YOUR WORLD.**
 
 Native Android app (Kotlin + Jetpack Compose), black cinematic atmosphere with
-iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.2.0.
+iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.3.0.
 
 ## What is built
 
@@ -110,6 +110,36 @@ iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.2.0.
   Quality tab with metadata checks + suggestion review queue. Server AI is
   NOT CONFIGURED; the local catalog engine is the labelled fallback.
 
+## Stages 11-15 (v1.3.0)
+
+- **Stage 11 — Social & Community:** social profile (username/bio/avatar/
+  privacy), 1–5 star reviews with averages + reporting on Details,
+  shareable collections via encoded share codes + Android share sheet,
+  local friends/requests labelled "syncs when backend configured", Watch
+  Party rooms with invite codes + local chat (Premium-gated; synchronized
+  playback/realtime NOT CONFIGURED until Supabase Realtime), notifications
+  center with unread state. Backend: `003_social.sql`.
+- **Stage 12 — Offline / profiles / parental:** real downloads (progress,
+  pause/resume via HTTP Range, storage management, offline playback,
+  entitlement + Wi-Fi-only gates), multiple local profiles with independent
+  library/settings and plan-count limits, optional launch picker, parental
+  PIN (salted hash) + per-profile age caps + child restrictions, device
+  screen (this device real; others NOT CONFIGURED). Backend:
+  `004_profiles_parental.sql`.
+- **Stage 13 — Premium UX:** voice search (SpeechRecognizer + permission),
+  accessibility (content descriptions, reduced motion, high contrast),
+  advanced Explore filters (duration/availability/playable), trailer slot
+  structure (no fake trailers), data saver, subtitle appearance, audio
+  language track preference.
+- **Stage 14 — Platform Control Center:** Admin Control tab with real local
+  metrics, truthful integration status board, audit log, maintenance
+  banner + featured-rotation global config, backup export/import JSON,
+  manually runnable local automation jobs.
+- **Stage 15 — Global:** English + Hindi string resources for core UI with
+  in-app language picker (Spanish/French/Japanese/Korean/Arabic coming
+  soon), RTL-safe layouts, regional availability + territory filter,
+  artwork/data-saver performance audit.
+
 See `../PROGRESS.md` for the stage-by-stage status report,
 `../backend/README.md` for backend activation steps, and `../docs/` for
 deployment, secrets, listing and support preparation.
@@ -118,8 +148,8 @@ deployment, secrets, listing and support preparation.
 
 GitHub Actions (`.github/workflows/build-apk.yml`) installs JDK 17 + Gradle
 8.7 and runs `gradle assembleDebug assembleRelease bundleRelease`,
-uploading artifacts `R2Pro-v1.2.0-apk` (debug + release APKs) and
-`R2Pro-v1.2.0-aab`. No Gradle wrapper is bundled, matching the project's
+uploading artifacts `R2Pro-v1.3.0-apk` (debug + release APKs) and
+`R2Pro-v1.3.0-aab`. No Gradle wrapper is bundled, matching the project's
 CI setup.
 
 Stack: Kotlin 2.0.21, AGP 8.5.2, Compose BOM 2024.09.00, Material 3,

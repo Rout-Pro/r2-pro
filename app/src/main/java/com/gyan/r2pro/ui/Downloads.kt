@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.Dialog
 import com.gyan.r2pro.data.AppState
 import com.gyan.r2pro.data.DownloadRecord
 import com.gyan.r2pro.data.DownloadStatus
@@ -58,13 +60,16 @@ import java.util.Locale
  * Real files in app-private storage; completed downloads play offline.
  */
 
-fun formatBytes(bytes: Long): String = when {
+fun formatBytes(rawBytes: Long): String {
+    val bytes = rawBytes.coerceAtLeast(0L)
+    return when {
     bytes >= 1024L * 1024 * 1024 ->
         String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     bytes >= 1024L * 1024 ->
         String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
     bytes >= 1024 -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
+    }
 }
 
 @Composable
@@ -76,8 +81,16 @@ fun DownloadsScreen(
     onMembership: () -> Unit
 ) {
     var notice by remember { mutableStateOf<String?>(null) }
+    var errorNotice by remember { mutableStateOf<String?>(null) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     val downloads = state.downloads
-    val storage = state.downloadEngine.storageBytes()
+    // storageBytes() lists files on disk and isOnWifi() queries the
+    // ConnectivityManager; both ran on EVERY recomposition, and this screen
+    // recomposes on every download-progress tick. Refresh only when the set
+    // of downloads / their statuses changes (progress bars show live bytes).
+    val storageKey = downloads.joinToString(",") { "${it.id}:${it.status}" }
+    val storage = remember(storageKey) { state.downloadEngine.storageBytes() }
+    val onWifi = remember(storageKey) { state.downloadEngine.isOnWifi() }
     val canDownload = EntitlementManager.canDownload(state)
 
     LazyColumn(
@@ -147,7 +160,7 @@ fun DownloadsScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             MetaText(
-                                if (state.downloadEngine.isOnWifi()) {
+                                if (onWifi) {
                                     "On Wi-Fi now"
                                 } else "Not on Wi-Fi now",
                                 color = R2.TextMuted, size = 12
@@ -158,10 +171,7 @@ fun DownloadsScreen(
                             GlassButton(
                                 text = "Delete All Downloads",
                                 icon = Icons.Filled.Delete,
-                                onClick = {
-                                    state.downloadEngine.deleteAll()
-                                    notice = "All downloads deleted."
-                                },
+                                onClick = { confirmDeleteAll = true },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -216,14 +226,83 @@ fun DownloadsScreen(
                 record = record,
                 state = state,
                 onOpen = {
-                    state.findTitle(record.titleId)?.let(onOpen)
+                    val title = state.findTitle(record.titleId)
+                    if (title != null) onOpen(title)
+                    else errorNotice =
+                        "\"${record.titleName}\" is no longer in the catalog. " +
+                            "You can delete this download below."
                 },
                 onPlay = {
-                    state.findTitle(record.titleId)?.let { onPlay(it, record.episode) }
+                    val title = state.findTitle(record.titleId)
+                    if (title != null) onPlay(title, record.episode)
+                    else errorNotice =
+                        "\"${record.titleName}\" is no longer in the catalog, " +
+                            "so it cannot be played. Delete the download to " +
+                            "free the space."
                 },
-                onNotice = { notice = it }
+                onNotice = { errorNotice = it }
             )
             Spacer(Modifier.height(12.dp))
+        }
+    }
+
+    if (confirmDeleteAll) {
+        Dialog(onDismissRequest = { confirmDeleteAll = false }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Delete all downloads?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText(
+                        "This deletes ${downloads.size} download(s) " +
+                            "(${formatBytes(storage)}) from this device. " +
+                            "Titles stay in your library."
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Delete All", filled = true,
+                            onClick = {
+                                state.downloadEngine.deleteAll()
+                                confirmDeleteAll = false
+                                notice = "All downloads deleted."
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { confirmDeleteAll = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Errors (e.g. resume blocked by Wi-Fi-only) show as a dialog: the old
+    // inline notice sat at the top of the list, off-screen when the user
+    // tapped Resume on a row further down, so the button looked dead.
+    errorNotice?.let { message ->
+        Dialog(onDismissRequest = { errorNotice = null }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Downloads", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(message, color = R2.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                    Spacer(Modifier.height(18.dp))
+                    GlassButton(
+                        text = "Got It", filled = true,
+                        onClick = { errorNotice = null },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
@@ -237,6 +316,7 @@ private fun DownloadRow(
     onNotice: (String) -> Unit
 ) {
     val item = state.findTitle(record.titleId)
+    var confirmDelete by remember(record.id) { mutableStateOf(false) }
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,7 +328,7 @@ private fun DownloadRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (item != null) {
-                Box(modifier = Modifier.clickable { onOpen() }) {
+                Box(modifier = Modifier.clickable(role = Role.Button) { onOpen() }) {
                     TitleArtwork(
                         item,
                         modifier = Modifier.width(58.dp).height(82.dp),
@@ -283,7 +363,8 @@ private fun DownloadRow(
                         modifier = Modifier
                             .fillMaxWidth(
                                 if (record.status == DownloadStatus.COMPLETED) 1f
-                                else record.fraction
+                                else if (record.fraction.isNaN()) 0f
+                                else record.fraction.coerceIn(0f, 1f)
                             )
                             .height(5.dp)
                             .clip(RoundedCornerShape(50))
@@ -311,7 +392,7 @@ private fun DownloadRow(
                                 "Downloading ${formatBytes(record.bytesDownloaded)}" +
                                     if (record.totalBytes > 0) {
                                         " of ${formatBytes(record.totalBytes)} " +
-                                            "(${(record.fraction * 100).toInt()}%)"
+                                            "(${(record.fraction.coerceIn(0f, 1f) * 100).toInt()}%)"
                                     } else ""
                             DownloadStatus.QUEUED -> "Queued"
                             DownloadStatus.PAUSED ->
@@ -367,20 +448,55 @@ private fun DownloadRow(
                 }
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(Color(0x80000000))
                         .border(1.dp, R2.GlassBorder, CircleShape)
-                        .clickable { state.downloadEngine.delete(record.id) },
+                        .clickable(role = Role.Button) { confirmDelete = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.Close,
-                        contentDescription = "Delete download",
-                        tint = Color.White, modifier = Modifier.size(16.dp)
+                        contentDescription = "Delete download ${record.titleName}",
+                        tint = Color.White, modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
     }
+
+    if (confirmDelete) {
+        Dialog(onDismissRequest = { confirmDelete = false }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Delete this download?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText(
+                        "\"${record.titleName}\" will be removed from this " +
+                            "device. You can download it again later."
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Delete", filled = true,
+                            onClick = {
+                                confirmDelete = false
+                                state.downloadEngine.delete(record.id)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { confirmDelete = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
 }

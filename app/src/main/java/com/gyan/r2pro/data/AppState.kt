@@ -576,11 +576,10 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     /** Catalog as the active profile may browse it (age cap + territory). */
     val visibleTitles: List<TitleItem>
-        get() = publishedTitles.filter {
-            it.ageValue <= activeProfile.maxAge && it.availableInRegion(region)
-        }
+        get() = CatalogVisibility.visible(catalogTitles, activeProfile.maxAge, region)
 
-    fun ageBlocked(item: TitleItem): Boolean = item.ageValue > activeProfile.maxAge
+    fun ageBlocked(item: TitleItem): Boolean =
+        CatalogVisibility.ageBlocked(item, activeProfile.maxAge)
 
     private fun snapshotLibrary(): JSONObject = JSONObject().apply {
         put("myList", JSONArray(myList))
@@ -738,7 +737,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun verifyParentalPin(pin: String): Boolean {
         val salt = parentalPinSalt ?: return false
         val hash = parentalPinHash ?: return false
-        return PinHasher.hash(pin, salt) == hash
+        return PinHasher.verify(pin, salt, hash)
     }
 
     fun clearParentalPin(currentPin: String): String? {

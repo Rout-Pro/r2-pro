@@ -12,17 +12,38 @@ android {
         applicationId = "com.gyan.r2pro"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Stage 7: R8 minification + resource shrinking for the release build.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Debug signing fallback ONLY so CI can produce an installable
+            // release APK/AAB for testing. This is NOT a Play Store signing
+            // key — a real upload keystore must be created and configured
+            // (via CI secrets, never committed) before any store submission.
+            // See docs/DEPLOYMENT.md.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // ABI splits keep the release APK small enough for direct delivery.
+    // No universal APK: arm64-v8a covers modern phones, x86_64 covers
+    // emulators/Chromebooks. The AAB (bundleRelease) is unaffected and
+    // carries every ABI for Play delivery.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
         }
     }
 

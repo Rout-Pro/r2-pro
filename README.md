@@ -3,7 +3,7 @@
 **YOUR CINEMA. YOUR WORLD.**
 
 Native Android app (Kotlin + Jetpack Compose), black cinematic atmosphere with
-iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 2.0.0.
+iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 2.0.1.
 
 ## What is built
 

@@ -69,8 +69,18 @@ data class TitleItem(
     val metadataSource: String = "R2 PRO Original",
     val externalId: String? = null,
     /** Deterministic seed that drives the procedural poster artwork. */
-    val artSeed: Int
+    val artSeed: Int,
+    /** Stage 15 licensing territories: ISO country codes, or GLOBAL. */
+    val regions: List<String> = listOf("GLOBAL"),
+    /** Licensed trailer asset URL. Null = no trailer connected (never faked). */
+    val trailerUrl: String? = null
 ) {
+    /** Numeric age floor parsed from "7+"/"13+"/"16+"/"18+" (0 = all ages). */
+    val ageValue: Int
+        get() = ageRating.filter { it.isDigit() }.toIntOrNull() ?: 0
+
+    fun availableInRegion(region: String): Boolean =
+        "GLOBAL" in regions || region.uppercase() in regions
     val isEpisodic: Boolean get() = type != ContentType.MOVIE
 
     /** Play is enabled only with a licensed asset or the labelled sample. */
@@ -192,7 +202,8 @@ object Catalog {
             runtimeMin = 128, seasons = 0, episodes = emptyList(),
             language = "English", ageRating = "13+",
             cast = listOf("Elena Voss", "Marcus Reid", "Priya Nair", "Tomás Herrera"),
-            popularity = 95, addedDaysAgo = 1, artSeed = 23
+            popularity = 95, addedDaysAgo = 1, artSeed = 23,
+            regions = listOf("IN", "US", "GB", "AE")
         ),
         TitleItem(
             id = "the-silent-tide", type = ContentType.MOVIE, title = "The Silent Tide",

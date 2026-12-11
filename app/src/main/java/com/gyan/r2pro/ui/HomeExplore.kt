@@ -18,10 +18,13 @@ import com.gyan.r2pro.data.Regions
 import kotlinx.coroutines.delay
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,10 +38,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
@@ -53,11 +59,13 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +74,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +91,7 @@ import com.gyan.r2pro.data.QueryParser
 import com.gyan.r2pro.data.RecommendationEngine
 import com.gyan.r2pro.data.SmartSearch
 import com.gyan.r2pro.data.TitleItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
@@ -97,17 +107,27 @@ fun HomeScreen(
     onProfile: () -> Unit,
     onExplore: () -> Unit
 ) {
-    val titles = state.visibleTitles
+    // visibleTitles re-filters the catalog on every read; cache it against
+    // the inputs that can actually change it so recompositions stay cheap
+    // and downstream remember() keys are stable.
+    val titles = remember(
+        state.catalogTitles, state.profiles, state.activeProfileId, state.region
+    ) { state.visibleTitles }
     val featuredPool = remember(titles) {
         val flagged = titles.filter { it.featured }
         (flagged + titles.sortedByDescending { it.popularity })
             .distinctBy { it.id }.take(3)
     }
-    var featuredIndex by remember { mutableIntStateOf(0) }
-    val featured = featuredPool.getOrNull(featuredIndex) ?: featuredPool.firstOrNull()
+    var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
+    val safeFeaturedIndex =
+        if (featuredPool.isEmpty()) 0 else featuredIndex.coerceIn(0, featuredPool.lastIndex)
+    val featured = featuredPool.getOrNull(safeFeaturedIndex)
 
     // Stage 14 global config: featured rotation (admin-controlled).
-    LaunchedEffect(state.featuredRotationOn, state.reducedMotion, featuredPool.size) {
+    LaunchedEffect(
+        state.featuredRotationOn, state.reducedMotion,
+        featuredPool.size, featuredIndex
+    ) {
         if (state.featuredRotationOn && !state.reducedMotion && featuredPool.size > 1) {
             while (true) {
                 delay(7000)
@@ -116,19 +136,79 @@ fun HomeScreen(
         }
     }
 
-    val continueWatching = state.progress.values
-        .sortedByDescending { it.updatedAt }
-        .mapNotNull { p -> titles.firstOrNull { it.id == p.titleId }?.let { it to p } }
-    val recentlyWatched = state.history.mapNotNull { h -> titles.firstOrNull { it.id == h.titleId } }
+    val continueWatching = remember(titles, state.progress) {
+        val byId = titles.associateBy { it.id }
+        state.progress.values
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { p -> byId[p.titleId]?.let { it to p } }
+    }
+    val recentlyWatched = remember(titles, state.history) {
+        val byId = titles.associateBy { it.id }
+        state.history.mapNotNull { byId[it.titleId] }.distinctBy { it.id }
+    }
+    // Rail data is derived once per input change, not on every recomposition
+    // (the recommendation engine is the expensive part).
+    val sectionRails = remember(
+        titles, state.homeSectionOrder, state.homeSectionsEnabled,
+        state.personalizedRows, state.likes, state.notInterested,
+        state.favorites, state.myList, state.history, state.language,
+        state.recResetAt, recentlyWatched
+    ) {
+        state.homeSectionOrder
+            .filter { it in state.homeSectionsEnabled }
+            .mapNotNull { section ->
+                when (section) {
+                    HomeSection.TRENDING_MOVIES -> Triple(
+                        section,
+                        titles.filter { it.type == ContentType.MOVIE }
+                            .sortedByDescending { it.popularity },
+                        null
+                    )
+                    HomeSection.POPULAR_ANIME -> Triple(
+                        section,
+                        titles.filter { it.type == ContentType.ANIME }
+                            .sortedByDescending { it.popularity },
+                        null
+                    )
+                    HomeSection.RECENTLY_ADDED -> Triple(
+                        section, titles.sortedBy { it.addedDaysAgo }.take(10), null
+                    )
+                    HomeSection.POPULAR_SERIES -> Triple(
+                        section,
+                        titles.filter { it.type == ContentType.SERIES }
+                            .sortedByDescending { it.popularity },
+                        null
+                    )
+                    HomeSection.TOP_RATED -> Triple(
+                        section, titles.sortedByDescending { it.rating }.take(10), null
+                    )
+                    HomeSection.RECOMMENDED -> if (state.personalizedRows) {
+                        Triple(section, RecommendationEngine.recommended(state), null)
+                    } else null
+                    HomeSection.BECAUSE_YOU_WATCHED -> {
+                        val because = RecommendationEngine.becauseYouWatched(state)
+                        because?.let { Triple(section, it.second, it.first.title) }
+                    }
+                    HomeSection.RECENTLY_WATCHED -> if (recentlyWatched.isNotEmpty()) {
+                        Triple(section, recentlyWatched, null)
+                    } else null
+                }
+            }
+            .map { (section, items, anchor) ->
+                Triple(section, items.distinctBy { it.id }, anchor)
+            }
+    }
     var cardActionsFor by remember { mutableStateOf<TitleItem?>(null) }
     var showAskR2 by remember { mutableStateOf(false) }
 
+    val homeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = homeListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "header") {
             // Header
             Row(
                 modifier = Modifier
@@ -168,7 +248,7 @@ fun HomeScreen(
         }
 
         if (state.maintenanceBannerOn && state.maintenanceBanner.isNotBlank()) {
-            item {
+            item(key = "maintenance") {
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -196,7 +276,7 @@ fun HomeScreen(
             }
         }
 
-        if (featured != null) item {
+        if (featured != null) item(key = "featured") {
             // Featured floating glass panel
             GlassCard(
                 modifier = Modifier
@@ -303,12 +383,20 @@ fun HomeScreen(
                             featuredPool.forEachIndexed { i, _ ->
                                 Box(
                                     modifier = Modifier
-                                        .height(4.dp)
-                                        .width(if (i == featuredIndex) 26.dp else 10.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(if (i == featuredIndex) R2.Accent else Color.White.copy(alpha = 0.25f))
                                         .clickable { featuredIndex = i }
-                                )
+                                        .padding(vertical = 9.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .height(4.dp)
+                                            .width(if (i == safeFeaturedIndex) 26.dp else 10.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (i == safeFeaturedIndex) R2.Accent
+                                                else Color.White.copy(alpha = 0.25f)
+                                            )
+                                    )
+                                }
                             }
                         }
                     }
@@ -318,7 +406,7 @@ fun HomeScreen(
         }
 
         if (continueWatching.isNotEmpty()) {
-            item {
+            item(key = "continue") {
                 SectionHeader(stringResource(R.string.home_continue_watching))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
@@ -337,70 +425,51 @@ fun HomeScreen(
             }
         }
 
-        item {
-            state.homeSectionOrder
-                .filter { it in state.homeSectionsEnabled }
-                .forEach { section ->
-                    when (section) {
-                        HomeSection.TRENDING_MOVIES -> PosterRail(
-                            stringResource(R.string.home_trending_movies),
-                            titles.filter { it.type == ContentType.MOVIE }.sortedByDescending { it.popularity },
-                            onOpen, onSeeAll = onExplore,
-                            onLongPress = { cardActionsFor = it }
-                        )
-                        HomeSection.POPULAR_ANIME -> PosterRail(
-                            stringResource(R.string.home_popular_anime),
-                            titles.filter { it.type == ContentType.ANIME }.sortedByDescending { it.popularity },
-                            onOpen, onSeeAll = onExplore,
-                            onLongPress = { cardActionsFor = it }
-                        )
-                        HomeSection.RECENTLY_ADDED -> PosterRail(
-                            stringResource(R.string.home_recently_added),
-                            titles.sortedBy { it.addedDaysAgo }.take(10),
-                            onOpen, onSeeAll = onExplore,
-                            onLongPress = { cardActionsFor = it }
-                        )
-                        HomeSection.POPULAR_SERIES -> PosterRail(
-                            stringResource(R.string.home_popular_series),
-                            titles.filter { it.type == ContentType.SERIES }.sortedByDescending { it.popularity },
-                            onOpen, onSeeAll = onExplore,
-                            onLongPress = { cardActionsFor = it }
-                        )
-                        HomeSection.TOP_RATED -> PosterRail(
-                            stringResource(R.string.home_top_rated),
-                            titles.sortedByDescending { it.rating }.take(10),
-                            onOpen, onSeeAll = onExplore,
-                            onLongPress = { cardActionsFor = it }
-                        )
-                        HomeSection.RECOMMENDED -> if (state.personalizedRows) {
-                            // Stage 10 score-based engine: favorites, likes,
-                            // recency-weighted history, language, popularity.
-                            PosterRail(
-                                stringResource(R.string.home_recommended),
-                                RecommendationEngine.recommended(state),
-                                onOpen, onSeeAll = onExplore,
-                                onLongPress = { cardActionsFor = it }
-                            )
-                        }
-                        HomeSection.BECAUSE_YOU_WATCHED -> {
-                            val because = RecommendationEngine.becauseYouWatched(state)
-                            if (because != null) {
-                                PosterRail(
-                                    "Because you watched ${because.first.title}",
-                                    because.second,
-                                    onOpen,
-                                    onLongPress = { cardActionsFor = it }
-                                )
-                            }
-                        }
-                        HomeSection.RECENTLY_WATCHED -> if (recentlyWatched.isNotEmpty()) {
-                            PosterRail(
-                                stringResource(R.string.home_recently_watched), recentlyWatched, onOpen,
-                                onLongPress = { cardActionsFor = it }
-                            )
-                        }
-                    }
+        item(key = "sections") {
+            sectionRails.forEach { (section, railItems, anchorTitle) ->
+                when (section) {
+                    HomeSection.TRENDING_MOVIES -> PosterRail(
+                        stringResource(R.string.home_trending_movies),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.POPULAR_ANIME -> PosterRail(
+                        stringResource(R.string.home_popular_anime),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.RECENTLY_ADDED -> PosterRail(
+                        stringResource(R.string.home_recently_added),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.POPULAR_SERIES -> PosterRail(
+                        stringResource(R.string.home_popular_series),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.TOP_RATED -> PosterRail(
+                        stringResource(R.string.home_top_rated),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.RECOMMENDED -> PosterRail(
+                        stringResource(R.string.home_recommended),
+                        railItems, onOpen, onSeeAll = onExplore,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.BECAUSE_YOU_WATCHED -> PosterRail(
+                        "Because you watched ${anchorTitle ?: ""}",
+                        railItems, onOpen,
+                        onLongPress = { cardActionsFor = it }
+                    )
+                    HomeSection.RECENTLY_WATCHED -> PosterRail(
+                        stringResource(R.string.home_recently_watched),
+                        railItems, onOpen,
+                        onLongPress = { cardActionsFor = it }
+                    )
                 }
+            }
         }
     }
 
@@ -416,7 +485,7 @@ fun HomeScreen(
         AskR2Sheet(
             state = state,
             onDismiss = { showAskR2 = false },
-            onOpen = onOpen
+            onOpen = { showAskR2 = false; onOpen(it) }
         )
     }
     }
@@ -435,27 +504,36 @@ fun ExploreScreen(
     state: AppState,
     onOpen: (TitleItem) -> Unit
 ) {
-    var typeFilter by remember { mutableStateOf<ContentType?>(null) }
-    var genreFilter by remember { mutableStateOf<String?>(null) }
-    var yearFilter by remember { mutableStateOf<Int?>(null) } // minimum year
-    var languageFilter by remember { mutableStateOf<String?>(null) }
-    var minRating by remember { mutableStateOf(0.0) }
-    var sortMode by remember { mutableStateOf(SortMode.POPULARITY) }
-    var animeKind by remember { mutableStateOf<String?>(null) } // Dubbed / Subbed
+    var typeFilter by rememberSaveable { mutableStateOf<ContentType?>(null) }
+    var genreFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var yearFilter by rememberSaveable { mutableStateOf<Int?>(null) } // minimum year
+    var languageFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var minRating by rememberSaveable { mutableStateOf(0.0) }
+    var sortMode by rememberSaveable { mutableStateOf(SortMode.POPULARITY) }
+    var animeKind by rememberSaveable { mutableStateOf<String?>(null) } // Dubbed / Subbed
     // Stage 13 advanced filters
-    var durationFilter by remember { mutableStateOf<String?>(null) }
-    var availabilityFilter by remember { mutableStateOf<Availability?>(null) }
-    var playableOnly by remember { mutableStateOf(false) }
+    var durationFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var availabilityFilter by rememberSaveable { mutableStateOf<Availability?>(null) }
+    var playableOnly by rememberSaveable { mutableStateOf(false) }
     var cardActionsFor by remember { mutableStateOf<TitleItem?>(null) }
 
     val filtersActive = typeFilter != null || genreFilter != null || yearFilter != null ||
         languageFilter != null || minRating > 0.0 || animeKind != null ||
-        durationFilter != null || availabilityFilter != null || playableOnly
+        durationFilter != null || availabilityFilter != null || playableOnly ||
+        sortMode != SortMode.POPULARITY
 
     fun durationOf(item: TitleItem): Int =
         item.runtimeMin ?: item.episodes.firstOrNull()?.durationMin ?: 0
 
-    val results = state.visibleTitles.filter { item ->
+    val titles = remember(
+        state.catalogTitles, state.profiles, state.activeProfileId, state.region
+    ) { state.visibleTitles }
+    val results = remember(
+        titles, typeFilter, genreFilter, yearFilter, languageFilter,
+        minRating, animeKind, durationFilter, availabilityFilter,
+        playableOnly, sortMode
+    ) {
+        titles.filter { item ->
         (typeFilter == null || item.type == typeFilter) &&
             (genreFilter == null || genreFilter in item.genres) &&
             (yearFilter == null || item.year >= yearFilter!!) &&
@@ -472,20 +550,60 @@ fun ExploreScreen(
             }) &&
             (availabilityFilter == null || item.availability == availabilityFilter) &&
             (!playableOnly || item.playable)
-    }.let { list ->
-        when (sortMode) {
-            SortMode.POPULARITY -> list.sortedByDescending { it.popularity }
-            SortMode.RATING -> list.sortedByDescending { it.rating }
-            SortMode.YEAR -> list.sortedByDescending { it.year }
+        }.let { list ->
+            when (sortMode) {
+                SortMode.POPULARITY -> list.sortedByDescending { it.popularity }
+                SortMode.RATING -> list.sortedByDescending { it.rating }
+                SortMode.YEAR -> list.sortedByDescending { it.year }
+            }
         }
     }
+    val resultRows = remember(results) { results.chunked(3) }
+    // Unfiltered rails, derived once instead of on every recomposition.
+    // (rail title, items, long-press actions enabled)
+    val exploreRails = remember(titles) {
+        val movies = titles.filter { it.type == ContentType.MOVIE }
+        val anime = titles.filter { it.type == ContentType.ANIME }
+        fun rail(
+            title: String, items: List<TitleItem>, longPress: Boolean = false
+        ) = Triple(title, items.distinctBy { it.id }, longPress)
+        val movieRails = listOf(
+            rail("Latest Movies", movies.sortedByDescending { it.year }),
+            rail("Trending Movies", movies.sortedByDescending { it.popularity }),
+            rail("Popular Movies", movies.sortedByDescending { it.popularity }),
+            rail("Top Rated Movies", movies.sortedByDescending { it.rating })
+        ) + listOf(
+            "Action", "Adventure", "Comedy", "Horror",
+            "Thriller", "Romance", "Sci-Fi", "Animation"
+        ).map { genre ->
+            rail(
+                genre,
+                titles.filter { genre in it.genres }
+                    .sortedByDescending { it.popularity }
+            )
+        }
+        val animeRails = listOf(
+            rail("Trending Anime", anime.sortedByDescending { it.popularity }),
+            rail("Popular Anime", anime.sortedByDescending { it.rating }),
+            rail("Recently Updated", anime.sortedBy { it.addedDaysAgo }),
+            rail("New Episodes", anime.filter { it.addedDaysAgo <= 7 }),
+            rail("Top Rated Anime", anime.sortedByDescending { it.rating }),
+            rail("Dubbed Anime", anime.filter { it.dubbed }, longPress = true),
+            rail("Subbed Anime", anime.filter { it.subbed }, longPress = true)
+        )
+        movieRails to animeRails
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val exploreListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    // 3 posters + 40dp page padding + 2x14dp gaps must fit narrow phones.
+    val gridCardWidth = ((maxWidth - 68.dp) / 3).coerceAtMost(104.dp)
     LazyColumn(
+        state = exploreListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "filters") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -503,7 +621,7 @@ fun ExploreScreen(
             }
 
             // Type selector
-            ChipRow {
+            ChipRow("explore-type") {
                 GlassChip("All", typeFilter == null && animeKind == null, { typeFilter = null; animeKind = null })
                 GlassChip("Movies", typeFilter == ContentType.MOVIE, { typeFilter = ContentType.MOVIE; animeKind = null })
                 GlassChip("Anime", typeFilter == ContentType.ANIME && animeKind == null, { typeFilter = ContentType.ANIME; animeKind = null })
@@ -513,7 +631,7 @@ fun ExploreScreen(
             }
             Spacer(Modifier.height(10.dp))
             // Genre selector
-            ChipRow {
+            ChipRow("explore-genre") {
                 GlassChip("All Genres", genreFilter == null, { genreFilter = null })
                 state.genres.forEach { g ->
                     GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
@@ -521,7 +639,7 @@ fun ExploreScreen(
             }
             Spacer(Modifier.height(10.dp))
             // Year / language / rating / sort
-            ChipRow {
+            ChipRow("explore-year") {
                 GlassChip("Any Year", yearFilter == null, { yearFilter = null })
                 GlassChip("2025", yearFilter == 2025, { yearFilter = 2025 })
                 GlassChip("2024+", yearFilter == 2024, { yearFilter = 2024 })
@@ -533,7 +651,7 @@ fun ExploreScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            ChipRow {
+            ChipRow("explore-rating") {
                 GlassChip("Any Rating", minRating == 0.0, { minRating = 0.0 })
                 GlassChip("8.5+", minRating == 8.5, { minRating = 8.5 })
                 GlassChip("9.0+", minRating == 9.0, { minRating = 9.0 })
@@ -543,7 +661,7 @@ fun ExploreScreen(
             }
             Spacer(Modifier.height(10.dp))
             // Stage 13: duration + availability filters
-            ChipRow {
+            ChipRow("explore-duration") {
                 GlassChip("Any Duration", durationFilter == null, { durationFilter = null })
                 listOf("Under 30m", "30-90m", "90m+").forEach { d ->
                     GlassChip(d, durationFilter == d, {
@@ -565,10 +683,10 @@ fun ExploreScreen(
             Spacer(Modifier.height(22.dp))
         }
 
-        item { MetadataSourcesPanel(state = state, onOpen = onOpen) }
+        item(key = "metadata") { MetadataSourcesPanel(state = state, onOpen = onOpen) }
 
         if (filtersActive) {
-            item {
+            item(key = "results-header") {
                 SectionHeader("${results.size} result${if (results.size == 1) "" else "s"}")
                 if (results.isEmpty()) {
                     EmptyState(
@@ -578,7 +696,7 @@ fun ExploreScreen(
                     Spacer(Modifier.height(20.dp))
                 }
             }
-            items(results.chunked(3)) { rowItems ->
+            items(resultRows, key = { it.first().id }) { rowItems ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -589,7 +707,7 @@ fun ExploreScreen(
                         PosterCard(
                             item,
                             onClick = { onOpen(item) },
-                            width = 104,
+                            width = gridCardWidth.value.toInt(),
                             onLongClick = { cardActionsFor = item }
                         )
                     }
@@ -597,45 +715,29 @@ fun ExploreScreen(
                 Spacer(Modifier.height(20.dp))
             }
         } else {
-            item {
-                val movies = state.visibleTitles.filter { it.type == ContentType.MOVIE }
-                val anime = state.visibleTitles.filter { it.type == ContentType.ANIME }
+            item(key = "rails") {
+                val (movieRails, animeRails) = exploreRails
                 Text(
                     "MOVIES", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(Modifier.height(14.dp))
-                PosterRail("Latest Movies", movies.sortedByDescending { it.year }, onOpen)
-                PosterRail("Trending Movies", movies.sortedByDescending { it.popularity }, onOpen)
-                PosterRail("Popular Movies", movies.sortedByDescending { it.popularity }.reversed(), onOpen)
-                PosterRail("Top Rated Movies", movies.sortedByDescending { it.rating }, onOpen)
-                listOf("Action", "Adventure", "Comedy", "Horror", "Thriller", "Romance", "Sci-Fi", "Animation")
-                    .forEach { genre ->
-                        PosterRail(
-                            genre,
-                            state.visibleTitles.filter { genre in it.genres }.sortedByDescending { it.popularity },
-                            onOpen
-                        )
-                    }
-
+                movieRails.forEach { (title, railItems, _) ->
+                    PosterRail(title, railItems, onOpen)
+                }
                 Text(
                     "ANIME", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(Modifier.height(14.dp))
-                PosterRail("Trending Anime", anime.sortedByDescending { it.popularity }, onOpen)
-                PosterRail("Popular Anime", anime.sortedByDescending { it.rating }, onOpen)
-                PosterRail("Recently Updated", anime.sortedBy { it.addedDaysAgo }, onOpen)
-                PosterRail("New Episodes", anime.filter { it.addedDaysAgo <= 7 }, onOpen)
-                PosterRail("Top Rated Anime", anime.sortedByDescending { it.rating }, onOpen)
-                PosterRail(
-                    "Dubbed Anime", anime.filter { it.dubbed }, onOpen,
-                    onLongPress = { cardActionsFor = it }
-                )
-                PosterRail(
-                    "Subbed Anime", anime.filter { it.subbed }, onOpen,
-                    onLongPress = { cardActionsFor = it }
-                )
+                animeRails.forEach { (title, railItems, longPress) ->
+                    PosterRail(
+                        title, railItems, onOpen,
+                        onLongPress = if (longPress) {
+                            { cardActionsFor = it }
+                        } else null
+                    )
+                }
             }
         }
     }
@@ -652,14 +754,15 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun ChipRow(content: @Composable () -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-        }
+private fun ChipRow(rowKey: String, content: @Composable () -> Unit) {
+    key(rowKey) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) { content() }
     }
 }
 
@@ -667,13 +770,18 @@ private fun ChipRow(content: @Composable () -> Unit) {
 // SEARCH
 // ---------------------------------------------------------------------------
 
+private val trendingSearches = listOf(
+    "Neon Ronin", "sad anime hindi dubbed", "top rated series",
+    "Horror", "funny movie under 2 hours", "Sci-Fi", "Moonfall City"
+)
+
 @Composable
 fun SearchScreen(
     state: AppState,
     onOpen: (TitleItem) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var genreFilter by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var genreFilter by rememberSaveable { mutableStateOf<String?>(null) }
     // Stage 10: natural-language parsing with removable interpreted chips.
     var parsedOverride by remember { mutableStateOf<ParsedQuery?>(null) }
     var cardActionsFor by remember { mutableStateOf<TitleItem?>(null) }
@@ -682,14 +790,29 @@ fun SearchScreen(
     // Stage 13 voice search (Android SpeechRecognizer, graceful fallback).
     val context = LocalContext.current
     var listening by remember { mutableStateOf(false) }
+    var voiceBusy by remember { mutableStateOf(false) }
     var voiceNotice by remember { mutableStateOf<String?>(null) }
     val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        } else null
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+            } else null
+        }.getOrNull()
     }
     DisposableEffect(recognizer) {
-        onDispose { runCatching { recognizer?.destroy() } }
+        onDispose {
+            runCatching { recognizer?.cancel() }
+            runCatching { recognizer?.destroy() }
+        }
+    }
+    LaunchedEffect(voiceBusy) {
+        if (voiceBusy) {
+            delay(20_000)
+            // Recognizer never called back: unwedge the mic button.
+            runCatching { recognizer?.cancel() }
+            listening = false
+            voiceBusy = false
+        }
     }
     fun startListening() {
         val rec = recognizer
@@ -698,6 +821,7 @@ fun SearchScreen(
             return
         }
         voiceNotice = null
+        voiceBusy = true
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { listening = true }
             override fun onBeginningOfSpeech() {}
@@ -706,6 +830,7 @@ fun SearchScreen(
             override fun onEndOfSpeech() { listening = false }
             override fun onError(error: Int) {
                 listening = false
+                voiceBusy = false
                 voiceNotice = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH ->
                         "Could not understand that — try again."
@@ -719,6 +844,7 @@ fun SearchScreen(
             }
             override fun onResults(results: Bundle?) {
                 listening = false
+                voiceBusy = false
                 val matches = results?.getStringArrayList(
                     SpeechRecognizer.RESULTS_RECOGNITION
                 )
@@ -739,43 +865,66 @@ fun SearchScreen(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, state.appLanguage)
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                if (state.appLanguage == "hi") "hi-IN" else "en-IN"
+            )
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title, genre or mood")
         }
         runCatching { rec.startListening(intent) }
             .onFailure {
                 listening = false
+                voiceBusy = false
                 voiceNotice = "Voice search could not start on this device."
             }
     }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startListening()
-        else voiceNotice = "Microphone permission is needed for voice search."
+        if (granted) {
+            startListening()
+        } else {
+            voiceBusy = false
+            voiceNotice = "Microphone permission is needed for voice search. " +
+                "If you denied it permanently, enable it in system Settings > Apps > R2 PRO."
+        }
     }
 
-    val parsed = parsedOverride ?: QueryParser.parse(query, state.genres)
-    val results = SmartSearch.search(state.visibleTitles, parsed)
-        .filter { genreFilter == null || genreFilter in it.genres }
-    val suggestions = if (query.isNotBlank()) {
-        SmartSearch.suggestions(state.visibleTitles, query)
-            .filterNot { it.equals(query.trim(), ignoreCase = true) }
-    } else {
-        emptyList()
+    val titles = remember(
+        state.catalogTitles, state.profiles, state.activeProfileId, state.region
+    ) { state.visibleTitles }
+    val parsed = remember(query, parsedOverride, state.genres) {
+        parsedOverride ?: QueryParser.parse(query, state.genres)
+    }
+    val results = remember(titles, parsed, genreFilter) {
+        SmartSearch.search(titles, parsed)
+            .filter { genreFilter == null || genreFilter in it.genres }
+            .distinctBy { it.id }
+    }
+    val resultRows = remember(results) { results.chunked(3) }
+    val suggestions = remember(titles, query) {
+        if (query.isNotBlank()) {
+            SmartSearch.suggestions(titles, query)
+                .filterNot { it.equals(query.trim(), ignoreCase = true) }
+                .distinct()
+        } else {
+            emptyList()
+        }
+    }
+    val trendingRail = remember(titles) {
+        titles.sortedByDescending { it.popularity }.take(10)
     }
 
-    val trendingSearches = listOf(
-        "Neon Ronin", "sad anime hindi dubbed", "top rated series",
-        "Horror", "funny movie under 2 hours", "Sci-Fi", "Moonfall City"
-    )
-
-    Box(modifier = Modifier.fillMaxSize()) {
+    val searchListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val gridCardWidth = ((maxWidth - 68.dp) / 3).coerceAtMost(104.dp)
     LazyColumn(
+        state = searchListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "search-header") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
@@ -797,11 +946,19 @@ fun SearchScreen(
                         } else "Voice search",
                         filled = listening,
                         onClick = {
-                            if (listening) {
-                                recognizer?.stopListening()
-                                listening = false
-                            } else {
-                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            when {
+                                listening -> {
+                                    recognizer?.stopListening()
+                                    listening = false
+                                }
+                                voiceBusy -> Unit // start already in flight
+                                recognizer == null -> startListening()
+                                else -> {
+                                    voiceBusy = true
+                                    micPermissionLauncher.launch(
+                                        Manifest.permission.RECORD_AUDIO
+                                    )
+                                }
                             }
                         }
                     )
@@ -840,10 +997,14 @@ fun SearchScreen(
                         BasicTextField(
                             value = query,
                             onValueChange = {
-                                query = it
+                                query = it.take(200)
                                 parsedOverride = null
                             },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { state.addRecentSearch(query) }
+                            ),
                             textStyle = TextStyle(color = R2.TextPrimary, fontSize = 15.sp),
                             cursorBrush = SolidColor(R2.Accent),
                             modifier = Modifier.fillMaxWidth()
@@ -871,7 +1032,7 @@ fun SearchScreen(
                     MetaText("Understood as — tap a chip to remove it:", color = R2.TextMuted, size = 11)
                     Spacer(Modifier.height(8.dp))
                 }
-                ChipRow {
+                ChipRow("search-parsed") {
                     parsed.filters.forEach { filter ->
                         GlassChip(
                             text = filter.label + "  x",
@@ -885,7 +1046,7 @@ fun SearchScreen(
 
             // Live suggestions while typing
             if (suggestions.isNotEmpty()) {
-                ChipRow {
+                ChipRow("search-suggestions") {
                     suggestions.forEach { suggestion ->
                         GlassChip(suggestion, false, {
                             query = suggestion
@@ -896,7 +1057,7 @@ fun SearchScreen(
                 Spacer(Modifier.height(14.dp))
             }
 
-            ChipRow {
+            ChipRow("search-genre") {
                 GlassChip("All Genres", genreFilter == null, { genreFilter = null })
                 state.genres.forEach { g ->
                     GlassChip(g, genreFilter == g, { genreFilter = if (genreFilter == g) null else g })
@@ -907,7 +1068,7 @@ fun SearchScreen(
 
         if (query.isBlank() && genreFilter == null) {
             if (state.recentSearches.isNotEmpty()) {
-                item {
+                item(key = "recent") {
                     Row(
                         modifier = Modifier.padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -927,7 +1088,7 @@ fun SearchScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    ChipRow {
+                    ChipRow("search-recent") {
                         state.recentSearches.forEach { recent ->
                             GlassChip(recent, false, { query = recent; parsedOverride = null })
                         }
@@ -935,7 +1096,7 @@ fun SearchScreen(
                     Spacer(Modifier.height(22.dp))
                 }
             }
-            item {
+            item(key = "trending") {
                 Row(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -945,7 +1106,7 @@ fun SearchScreen(
                     Text(stringResource(R.string.search_trending), color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
-                ChipRow {
+                ChipRow("search-trending") {
                     trendingSearches.forEach { t ->
                         GlassChip(t, false, { query = t; parsedOverride = null })
                     }
@@ -953,13 +1114,13 @@ fun SearchScreen(
                 Spacer(Modifier.height(26.dp))
                 PosterRail(
                     "Trending Now",
-                    state.visibleTitles.sortedByDescending { it.popularity }.take(10),
+                    trendingRail,
                     onOpen,
                     onLongPress = { cardActionsFor = it }
                 )
             }
         } else {
-            item {
+            item(key = "results-header") {
                 SectionHeader("${results.size} result${if (results.size == 1) "" else "s"}")
                 if (results.isEmpty()) {
                     EmptyState(
@@ -970,7 +1131,7 @@ fun SearchScreen(
                     Spacer(Modifier.height(20.dp))
                 }
             }
-            items(results.chunked(3)) { rowItems ->
+            items(resultRows, key = { it.first().id }) { rowItems ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -984,7 +1145,7 @@ fun SearchScreen(
                                 state.addRecentSearch(query)
                                 onOpen(item)
                             },
-                            width = 104,
+                            width = gridCardWidth.value.toInt(),
                             onLongClick = { cardActionsFor = item }
                         )
                     }
@@ -1006,7 +1167,7 @@ fun SearchScreen(
         AskR2Sheet(
             state = state,
             onDismiss = { showAskR2 = false },
-            onOpen = onOpen
+            onOpen = { showAskR2 = false; onOpen(it) }
         )
     }
     }
@@ -1025,18 +1186,29 @@ private fun MetadataSourcesPanel(state: AppState, onOpen: (TitleItem) -> Unit) {
     var results by remember { mutableStateOf<List<TitleItem>>(emptyList()) }
     var sourceLabel by remember { mutableStateOf("") }
 
+    var loadGeneration by remember { mutableIntStateOf(0) }
     fun load(label: String, block: suspend () -> List<TitleItem>) {
+        if (loading) return
         loading = true
         error = null
+        val generation = ++loadGeneration
         scope.launch {
-            runCatching { block() }
-                .onSuccess { items ->
+            try {
+                val items = block().distinctBy { it.id }
+                if (generation == loadGeneration) {
                     results = items
                     sourceLabel = label
                     state.registerTransient(items)
                 }
-                .onFailure { error = it.message ?: "Metadata request failed" }
-            loading = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation == loadGeneration) {
+                    error = e.message ?: "Metadata request failed"
+                }
+            } finally {
+                if (generation == loadGeneration) loading = false
+            }
         }
     }
 
@@ -1060,15 +1232,15 @@ private fun MetadataSourcesPanel(state: AppState, onOpen: (TitleItem) -> Unit) {
                     GlassButton(
                         text = if (loading) "Loading..." else "AniList Trending",
                         onClick = {
-                            if (!loading) load("AniList Trending Anime") {
+                            load("AniList Trending Anime") {
                                 AniListClient.trendingAnime(state.metadataCache)
                             }
                         }
                     )
                     GlassButton(
-                        text = "TMDB Trending",
+                        text = if (loading) "Loading..." else "TMDB Trending",
                         onClick = {
-                            if (!loading) load("TMDB Trending") {
+                            load("TMDB Trending") {
                                 TmdbClient.trending(state.metadataCache)
                             }
                         }

@@ -189,3 +189,136 @@ install confirmation from Gyan.
   parses; workflow YAML parses with expected steps/artifacts.
 - No hardcoded keys (scan clean); no gradlew; version 1.2.0 / code 3.
 - Compilation NOT claimed — parent runs CI next (debug + R8 release + AAB).
+
+## Stage 11 — Social & Community (v1.3.0)
+- Community screen (Profile/My List entry): social profile (username, bio,
+  6 avatar palettes, public/friends/private visibility, show
+  watchlist/history toggles) persisted locally; edit dialog with validation.
+- Reviews & ratings on Details: 1–5 stars + text, one review per title per
+  user (post/update/delete), average + count, report other reviews into the
+  admin moderation queue. Local-first; server table in 003_social.sql.
+- Shareable collections: create from My List or title picker, add/remove
+  titles (Details + collection rows), share code = versioned encoded JSON
+  (`R2PRO-COLLECTION-v1:` + URL-safe Base64) via Android share sheet, import
+  validates app/version/name/title cap; add-all-to-My-List.
+- Friends: add by username creates a local pending entry clearly labelled
+  "syncs when backend configured"; accept/block/unblock/remove work locally.
+  No fake friends, requests or presence.
+- Watch Party: Premium entitlement gate (EntitlementManager.canWatchParty)
+  enforced in UI and AppState; create room with invite code, host controls
+  (play/pause local), local party chat. Synchronized playback and remote
+  participants are NOT CONFIGURED (needs Supabase Realtime) and labelled;
+  joining a code from another device explains the backend requirement
+  instead of faking a join.
+- Notifications center upgraded: real local notifications (new arrivals,
+  new episodes, plan expiry within 3 days, party created, download
+  complete) with unread badge/dot, mark read/all, dismiss, clear; dismissed
+  items stay dismissed. Push (FCM) NOT CONFIGURED.
+- Backend: `003_social.sql` (profile social fields, friendships, reviews,
+  review_reports, collections + items, watch_parties, participants,
+  party_messages, full RLS, server-enforcement notes).
+- Status: PASS (static) local-first; realtime/sync NOT CONFIGURED —
+  unblocker: Supabase project + Realtime + apply 003_social.sql.
+
+## Stage 12 — Offline, Multi-Device, Parental (v1.3.0)
+- Downloads: real HttpURLConnection downloads of the labelled sample asset
+  (and licensed URLs when configured) to app-private storage, progress %,
+  pause (disconnects socket), resume via HTTP Range when the server returns
+  206 (honest restart otherwise), cancel/delete/delete-all, storage screen
+  with real bytes. Gates: Premium entitlement, playable-asset check,
+  age-cap check, download-quality entitlement, Wi-Fi-only setting enforced.
+  Interrupted downloads restore as PAUSED, never fake-completed. Offline
+  playback in the player from the local file ("Downloaded • Offline").
+- Multiple profiles: create/switch/edit/delete with plan-count entitlement
+  (Free 1 / Premium 3 / Ultimate 5) enforced with an honest upgrade route;
+  per-profile snapshots of My List, favorites, searches, likes/hidden,
+  progress/history and settings; optional "Who is watching?" launch picker.
+- Parental controls: PIN stored only as salted SHA-256; PIN required to
+  leave a child profile and to change profiles/parental settings; per-
+  profile age cap (7+/13+/16+/18+/All) filters Home, Explore, Search,
+  recommendations, Ask R2 and similar titles via `visibleTitles`; child
+  profile hides Community and restricts Membership/Admin actions.
+- Devices screen: this device real (manufacturer/model/Android/API/active
+  profile); other devices + sync NOT CONFIGURED until backend.
+- Backend: `004_profiles_parental.sql` (user_profiles, per-profile
+  watchlist/history, parental_settings, devices, downloads, regions +
+  trailer_url columns, owner-scoped RLS, server-enforcement notes for
+  profile-count and age-cap-at-signed-URL).
+- Status: PASS (static); cross-device sync NOT CONFIGURED — unblocker:
+  Supabase project + apply 004_profiles_parental.sql.
+
+## Stage 13 — Premium UX Polish (v1.3.0)
+- Voice search via Android SpeechRecognizer: RECORD_AUDIO runtime
+  permission, listening state, graceful unavailable/no-match/network
+  messages, spoken query feeds the same NL parser; language follows the
+  app language.
+- Accessibility: content descriptions on poster cards and icon buttons,
+  system font scaling respected (sp everywhere), reduced-motion setting
+  (static fog/shimmer, fade-only screen transitions, no featured
+  auto-rotation), high-contrast text option (brighter secondary text,
+  stronger glass borders).
+- Explore advanced filters: duration (Under 30m / 30–90m / 90m+),
+  availability, playable-only, plus existing type/genre/year/language/
+  rating/dubbed/subbed; region + age-cap context line. Personalized home
+  verified engine-driven over visibleTitles.
+- Trailer slot on Details: structure only — shows a licensed-trailer note
+  when `trailerUrl` is attached, otherwise an honest "no trailer yet";
+  no fake trailers.
+- Data saver (skips remote poster/backdrop downloads, procedural art
+  remains), Wi-Fi-only downloads enforced, subtitle size/background applied
+  via ExoPlayer CaptionStyleCompat, audio/subtitle language preferences
+  applied to track selection.
+- Loading/empty/error audit: shimmer loading, empty states (downloads,
+  collections, friends, reviews, notifications, audit log), error notices
+  (voice, downloads, imports, PIN, plan gates) across new screens.
+- Status: PASS (static); on-device voice/subtitle behavior NOT TESTED.
+
+## Stage 14 — Platform Control Center (v1.3.0)
+- Admin gains a Control tab (new MANAGE_PLATFORM permission, Super Admin
+  only in the local role model): real local metrics (catalog, published/
+  playable, profiles, friends, reviews, collections, downloads + bytes,
+  playback errors, open reports, unread notifications, storage).
+- Integration status board: Supabase / TMDB / AniList / Razorpay /
+  licensed streaming / Realtime / server AI / push — each truthfully
+  CONFIGURED or NOT CONFIGURED with unblockers listed.
+- Audit log: admin mutations (titles, genres, home, reports, errors,
+  plans, promos, banner, rotation, backup, jobs, catalog reset) recorded
+  with timestamp + actor, viewable and clearable.
+- Global config: maintenance banner message + on/off shown on Home;
+  featured-rotation toggle driving the Home hero.
+- Backup/export: full local data JSON via share sheet; import validates
+  app/version before restoring, with rollback attempt on failure.
+- Automation jobs: metadata quality scan, catalog integrity check and
+  storage check — manually runnable with real results and last-run state;
+  scheduled/server jobs NOT CONFIGURED.
+- Status: PASS (static) local; server metrics/jobs NOT CONFIGURED —
+  unblocker: Supabase project + Edge Functions/cron.
+
+## Stage 15 — Global Infrastructure (v1.3.0)
+- i18n: `values/strings.xml` (English) + `values-hi/strings.xml` (Hindi)
+  with matching core keys (nav, home, explore/search, my list, profile,
+  settings, membership, details, community/downloads/profiles); core UI
+  reads stringResource. In-app language picker applies English/Hindi via a
+  locale-wrapped context (no AppCompat dependency); Spanish/French/
+  Japanese/Korean/Arabic structured as coming soon (Arabic flagged RTL).
+- RTL-safe: start/end padding audit — layouts use symmetric/start-end
+  padding; manifest supportsRtl stays true; locale wrapper sets layout
+  direction.
+- Regional availability: `regions` field on titles (GLOBAL default, one
+  bundled title region-limited as a concrete example), territory filter in
+  `visibleTitles`, region picker in Profile, region detail + unavailable
+  note on Details; SQL columns in 004.
+- Performance: artwork cache audit (remote art cached on disk, skipped
+  under data saver, procedural fallback), lazy lists/grids throughout,
+  startup path unchanged (single JSON load, no new blocking work).
+- Status: PASS (static); full-string Hindi coverage is core UI only —
+  remaining screens fall back to English until translated.
+
+## Verification (Stages 11–15 chunk)
+- Version 1.3.0 / code 4; workflow artifacts R2Pro-v1.3.0-apk /
+  R2Pro-v1.3.0-aab. Manifest adds RECORD_AUDIO + speech-recognition query;
+  icon/PiP unchanged.
+- Static checks (brace balance, icon imports, XML validity, no gradlew,
+  no unicode glyph icons, no hardcoded keys) run before handoff; results
+  in the parent report.
+- Compilation NOT claimed — parent runs CI next (debug + R8 release + AAB).

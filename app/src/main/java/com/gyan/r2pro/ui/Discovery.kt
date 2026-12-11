@@ -3,6 +3,8 @@ package com.gyan.r2pro.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +14,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -47,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,9 +102,21 @@ fun AskR2Sheet(
         val query = raw.trim()
         if (query.isEmpty()) return
         state.addRecentSearch(query)
-        val reply = AskR2.answer(state, query)
-        messages = messages + ChatMessage(true, query) +
-            ChatMessage(false, reply.text, reply.titles)
+        val replyMessage = runCatching { AskR2.answer(state, query) }
+            .fold(
+                onSuccess = { reply ->
+                    ChatMessage(false, reply.text, reply.titles.distinctBy { it.id })
+                },
+                onFailure = {
+                    ChatMessage(
+                        false,
+                        "Sorry, I could not search the catalog just now. " +
+                            "Please try again."
+                    )
+                }
+            )
+        messages = (messages + ChatMessage(true, query) + replyMessage)
+            .takeLast(60)
         input = ""
     }
 
@@ -115,7 +134,11 @@ fun AskR2Sheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(
+                modifier = Modifier
+                    .imePadding()
+                    .padding(20.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
@@ -149,10 +172,10 @@ fun AskR2Sheet(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 220.dp, max = 420.dp),
+                        .heightIn(min = 180.dp, max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(messages) { message ->
+                    itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (message.fromUser) {
@@ -210,15 +233,16 @@ fun AskR2Sheet(
 
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(
+                    itemsIndexed(
                         listOf(
                             "Recommend something",
                             "Sad anime hindi dubbed",
                             "Top rated series",
                             "Funny movie under 2 hours",
                             "Something like Neon Ronin"
-                        )
-                    ) { suggestion ->
+                        ),
+                        key = { index, _ -> index }
+                    ) { _, suggestion ->
                         GlassChip(suggestion, false, { send(suggestion) })
                     }
                 }
@@ -243,8 +267,14 @@ fun AskR2Sheet(
                             }
                             BasicTextField(
                                 value = input,
-                                onValueChange = { input = it },
+                                onValueChange = { input = it.take(500) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    imeAction = ImeAction.Send
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = { send(input) }
+                                ),
                                 textStyle = TextStyle(color = R2.TextPrimary, fontSize = 14.sp),
                                 cursorBrush = SolidColor(R2.Accent),
                                 modifier = Modifier.fillMaxWidth()
@@ -277,7 +307,11 @@ fun CardActionSheet(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         GlassCard(cornerRadius = 28.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TitleArtwork(
                         item,

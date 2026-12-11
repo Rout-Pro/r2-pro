@@ -822,7 +822,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 1.3.0. Premium cinematic streaming with a black Liquid Glass interface. " +
+                            "Version 2.0.0. Premium cinematic streaming with a black Liquid Glass interface. " +
                                 "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
                                 "Supabase sync, TMDB metadata, licensed streaming and Razorpay payments " +
                                 "activate when their credentials are configured — nothing pretends to " +

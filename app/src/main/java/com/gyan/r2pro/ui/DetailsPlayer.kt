@@ -3,6 +3,7 @@ package com.gyan.r2pro.ui
 import androidx.compose.ui.res.stringResource
 import com.gyan.r2pro.R
 import com.gyan.r2pro.data.DownloadStatus
+import com.gyan.r2pro.data.EntitlementManager
 import com.gyan.r2pro.data.Regions
 
 import android.app.Activity
@@ -673,7 +674,8 @@ private data class TrackOption(
     val label: String,
     val groupIndex: Int,
     val trackIndex: Int,
-    val selected: Boolean
+    val selected: Boolean,
+    val height: Int = 0
 )
 
 @Composable
@@ -733,7 +735,7 @@ fun PlayerScreen(
                             format.bitrate > 0 -> "${format.bitrate / 1000} kbps"
                             else -> "Video ${videos.size + 1}"
                         }
-                        videos += TrackOption(label, groupIndex, i, selected)
+                        videos += TrackOption(label, groupIndex, i, selected, height.coerceAtLeast(0))
                     }
                     C.TRACK_TYPE_AUDIO -> {
                         val label = format.label ?: format.language?.uppercase()
@@ -776,6 +778,12 @@ fun PlayerScreen(
         errorMessage = null
         // Stage 13: audio/subtitle language preferences -> track selection.
         val paramsBuilder = player.trackSelectionParameters.buildUpon()
+        // Plan quality cap is enforced in track selection, not only in the
+        // Profile picker: Auto must not silently select above the cap.
+        paramsBuilder.setMaxVideoSize(
+            Int.MAX_VALUE,
+            EntitlementManager.qualityCapHeight(state)
+        )
         when (state.audioLanguage) {
             "English" -> paramsBuilder.setPreferredAudioLanguage("en")
             "Hindi" -> paramsBuilder.setPreferredAudioLanguage("hi")
@@ -1190,12 +1198,19 @@ fun PlayerScreen(
                     )
                     // Quality from actual video tracks (sample = single quality).
                     val qualityOptions = listOf("Auto") + videoTracks.map { it.label }.distinct()
+                    val lockedQualityOptions = videoTracks
+                        .filter {
+                            it.height > EntitlementManager.qualityCapHeight(state)
+                        }
+                        .map { it.label }
+                        .toSet()
                     PlayerMenuButton(
                         icon = Icons.Filled.HighQuality,
                         label = if (videoTracks.size <= 1 && videoTracks.isNotEmpty()) {
                             videoTracks.first().label
                         } else qualityLabel,
                         options = qualityOptions,
+                        disabledOptions = lockedQualityOptions,
                         selected = qualityLabel,
                         onSelect = { q ->
                             poke()
@@ -1205,8 +1220,10 @@ fun PlayerScreen(
                             if (q == "Auto") {
                                 applyTrackOverride(C.TRACK_TYPE_VIDEO, null)
                             } else {
-                                videoTracks.firstOrNull { it.label == q }
-                                    ?.let { applyTrackOverride(C.TRACK_TYPE_VIDEO, it) }
+                                videoTracks.firstOrNull {
+                                    it.label == q &&
+                                        it.height <= EntitlementManager.qualityCapHeight(state)
+                                }?.let { applyTrackOverride(C.TRACK_TYPE_VIDEO, it) }
                             }
                         }
                     )
@@ -1217,6 +1234,9 @@ fun PlayerScreen(
                             ?: if (audioTracks.isEmpty()) "Audio" else audioTracks.first().label,
                         options = if (audioTracks.isEmpty()) listOf("No audio tracks")
                             else audioTracks.map { it.label }.distinct(),
+                        disabledOptions = if (audioTracks.isEmpty()) {
+                            setOf("No audio tracks")
+                        } else emptySet(),
                         selected = audioTracks.firstOrNull { it.selected }?.label ?: "",
                         onSelect = { label ->
                             poke()
@@ -1231,6 +1251,9 @@ fun PlayerScreen(
                         options = listOf("Off") + if (textTracks.isEmpty()) {
                             listOf("No subtitle tracks")
                         } else textTracks.map { it.label }.distinct(),
+                        disabledOptions = if (textTracks.isEmpty()) {
+                            setOf("No subtitle tracks")
+                        } else emptySet(),
                         selected = textTracks.firstOrNull { it.selected }?.label ?: "Off",
                         onSelect = { label ->
                             poke()
@@ -1296,6 +1319,7 @@ private fun PlayerMenuButton(
     label: String,
     options: List<String>,
     selected: String,
+    disabledOptions: Set<String> = emptySet(),
     onSelect: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1323,10 +1347,15 @@ private fun PlayerMenuButton(
                     text = {
                         Text(
                             option,
-                            color = if (option == selected) Color.White else R2.TextSecondary,
+                            color = when {
+                                option in disabledOptions -> R2.TextMuted
+                                option == selected -> Color.White
+                                else -> R2.TextSecondary
+                            },
                             fontWeight = if (option == selected) FontWeight.Bold else FontWeight.Normal
                         )
                     },
+                    enabled = option !in disabledOptions,
                     onClick = {
                         expanded = false
                         onSelect(option)

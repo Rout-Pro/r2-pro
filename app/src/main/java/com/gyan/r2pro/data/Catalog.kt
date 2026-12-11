@@ -75,24 +75,38 @@ data class TitleItem(
     /** Licensed trailer asset URL. Null = no trailer connected (never faked). */
     val trailerUrl: String? = null
 ) {
-    /** Numeric age floor parsed from "7+"/"13+"/"16+"/"18+" (0 = all ages). */
+    /**
+     * Numeric age floor parsed from "7+"/"13+"/"16+"/"18+".
+     * A blank/unknown rating is treated as 18+ (fail closed for child
+     * profiles) unless it explicitly says all-ages; previously "" parsed
+     * to 0 and an unrated title was visible to every child profile.
+     */
     val ageValue: Int
-        get() = ageRating.filter { it.isDigit() }.toIntOrNull() ?: 0
+        get() {
+            val digits = ageRating.filter { it.isDigit() }
+            if (digits.isNotEmpty()) return digits.toIntOrNull()?.coerceIn(0, 99) ?: 18
+            return if (ageRating.trim().lowercase() in
+                setOf("all", "all ages", "everyone", "g", "u", "tv-y", "0+")
+            ) 0 else 18
+        }
 
     fun availableInRegion(region: String): Boolean =
-        "GLOBAL" in regions || region.uppercase() in regions
+        regions.any { it.equals("GLOBAL", ignoreCase = true) || it.equals(region, ignoreCase = true) }
     val isEpisodic: Boolean get() = type != ContentType.MOVIE
 
     /** Play is enabled only with a licensed asset or the labelled sample. */
     val playable: Boolean
         get() = availability == Availability.SAMPLE_PREVIEW ||
-            (availability == Availability.LICENSED_AVAILABLE && !videoAssetUrl.isNullOrBlank())
+            (availability == Availability.LICENSED_AVAILABLE &&
+                videoAssetUrl?.startsWith("https://") == true)
 
     val playBlockedReason: String?
         get() = when {
             playable -> null
             availability == Availability.COMING_SOON -> "Coming Soon"
             availability == Availability.UNAVAILABLE -> "Unavailable"
+            availability == Availability.LICENSED_AVAILABLE &&
+                !videoAssetUrl.isNullOrBlank() -> "Licensed asset URL must be https://"
             availability == Availability.LICENSED_AVAILABLE -> "Licensed asset not connected"
             else -> "Metadata only — no licensed video"
         }
@@ -427,11 +441,20 @@ object Catalog {
 
     val featured: TitleItem = titles.first { it.id == "neon-ronin" }
 
-    fun similarTo(item: TitleItem, limit: Int = 8, pool: List<TitleItem> = titles): List<TitleItem> =
-        pool.filter { it.id != item.id }
-            .sortedByDescending { other ->
-                other.genres.count { it in item.genres } * 10 +
-                    (if (other.type == item.type) 5 else 0) + other.popularity / 10
+    fun similarTo(item: TitleItem, limit: Int = 8, pool: List<TitleItem> = titles): List<TitleItem> {
+        if (limit <= 0) return emptyList()
+        val itemGenres = item.genres.toSet()
+        // Score once per title; sortedByDescending would re-run the selector
+        // on every comparison.
+        return pool.asSequence()
+            .filter { it.id != item.id }
+            .map { other ->
+                other to (other.genres.count { it in itemGenres } * 10 +
+                    (if (other.type == item.type) 5 else 0) + other.popularity / 10)
             }
+            .sortedByDescending { it.second }
             .take(limit)
+            .map { it.first }
+            .toList()
+    }
 }

@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -70,6 +72,12 @@ object R2 {
     val OnAccent = Color(0xFF050609)
 }
 
+/** Stage 13 accessibility locals, provided from AppState in MainActivity. */
+val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalHighContrast = staticCompositionLocalOf { false }
+/** Stage 13 data saver: skip remote poster downloads, procedural art only. */
+val LocalDataSaver = staticCompositionLocalOf { false }
+
 @Composable
 fun R2ProTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -94,8 +102,9 @@ fun R2ProTheme(content: @Composable () -> Unit) {
  */
 @Composable
 fun CinematicBackground(modifier: Modifier = Modifier) {
+    val reducedMotion = LocalReducedMotion.current
     val transition = rememberInfiniteTransition(label = "fog")
-    val drift by transition.animateFloat(
+    val animatedDrift by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -104,6 +113,8 @@ fun CinematicBackground(modifier: Modifier = Modifier) {
         ),
         label = "fogDrift"
     )
+    // Reduced motion: fog stays perfectly still.
+    val drift = if (reducedMotion) 0.5f else animatedDrift
     Box(modifier = modifier.fillMaxSize().background(R2.Bg)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -177,6 +188,7 @@ fun GlassCard(
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val interaction = remember { MutableInteractionSource() }
+    val highContrast = LocalHighContrast.current
     var m = modifier
         .shadow(elevation = 18.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
         .clip(shape)
@@ -188,9 +200,17 @@ fun GlassCard(
                 )
             )
         )
-        .border(width = 1.dp, brush = Brush.verticalGradient(
-            colors = listOf(Color(0x3DFFFFFF), R2.GlassBorder, Color(0x14FFFFFF))
-        ), shape = shape)
+        .border(
+            width = if (highContrast) 1.5.dp else 1.dp,
+            brush = Brush.verticalGradient(
+                colors = if (highContrast) {
+                    listOf(Color(0x8CFFFFFF), Color(0x66FFFFFF), Color(0x40FFFFFF))
+                } else {
+                    listOf(Color(0x3DFFFFFF), R2.GlassBorder, Color(0x14FFFFFF))
+                }
+            ),
+            shape = shape
+        )
     if (onClick != null) {
         m = m.pressScale(interaction)
             .clickable(interactionSource = interaction, indication = null) { onClick() }
@@ -342,12 +362,25 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, onSeeAll: (() ->
 /** Small meta line: year • genre • rating etc. */
 @Composable
 fun MetaText(text: String, modifier: Modifier = Modifier, color: Color = R2.TextSecondary, size: Int = 12) {
-    Text(text = text, color = color, fontSize = size.sp, modifier = modifier)
+    val highContrast = LocalHighContrast.current
+    val effective = if (highContrast && (color == R2.TextSecondary || color == R2.TextMuted)) {
+        Color(0xFFE8ECF2)
+    } else color
+    Text(text = text, color = effective, fontSize = size.sp, modifier = modifier)
 }
 
 /** Avatar: initials inside a glass circle. */
+private val avatarPalettes = listOf(
+    listOf(Color(0xFF3A4658), Color(0xFF141A24)),
+    listOf(Color(0xFF4A2E4F), Color(0xFF1B1024)),
+    listOf(Color(0xFF1E4A44), Color(0xFF0A201C)),
+    listOf(Color(0xFF54401F), Color(0xFF241A08)),
+    listOf(Color(0xFF2E3A6E), Color(0xFF10142E)),
+    listOf(Color(0xFF5C2E35), Color(0xFF260F13))
+)
+
 @Composable
-fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp) {
+fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp, seed: Int = 0) {
     val initials = name.split(" ").filter { it.isNotBlank() }
         .take(2).joinToString("") { it.first().uppercase() }
     Box(
@@ -356,7 +389,7 @@ fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp) {
             .clip(CircleShape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF3A4658), Color(0xFF141A24))
+                    colors = avatarPalettes[seed.mod(avatarPalettes.size)]
                 )
             )
             .border(1.dp, R2.GlassBorder, CircleShape),
@@ -375,11 +408,12 @@ fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp) {
 @Composable
 fun ShimmerBlock(modifier: Modifier = Modifier, cornerRadius: Dp = 18.dp) {
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val t by transition.animateFloat(
+    val animatedT by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
         label = "shimmerT"
     )
+    val t = if (LocalReducedMotion.current) 0.5f else animatedT
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))

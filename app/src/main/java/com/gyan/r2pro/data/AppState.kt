@@ -35,7 +35,9 @@ enum class AdminRole(val label: String) {
 }
 
 enum class Permission {
-    MANAGE_CONTENT, MANAGE_GENRES, MANAGE_HOME, MODERATE_REPORTS, VIEW_ANALYTICS, VIEW_SYSTEM
+    MANAGE_CONTENT, MANAGE_GENRES, MANAGE_HOME, MODERATE_REPORTS, VIEW_ANALYTICS, VIEW_SYSTEM,
+    /** Stage 9: plan prices, promo codes, payment records. Super Admin only. */
+    MANAGE_PLANS
 }
 
 fun AdminRole.can(permission: Permission): Boolean = when (this) {
@@ -76,6 +78,7 @@ enum class HomeSection(val label: String) {
     POPULAR_SERIES("Popular Series"),
     TOP_RATED("Top Rated"),
     RECOMMENDED("Recommended For You"),
+    BECAUSE_YOU_WATCHED("Because You Watched"),
     RECENTLY_WATCHED("Recently Watched")
 }
 
@@ -160,6 +163,38 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     var homeSectionsEnabled by mutableStateOf<Set<HomeSection>>(HomeSection.values().toSet())
         private set
 
+    // Stage 10 — personalization signals
+    var likes by mutableStateOf<List<String>>(emptyList())
+        private set
+    var notInterested by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** History older than this is ignored by recommendations after a reset. */
+    var recResetAt by mutableStateOf(0L)
+        private set
+    /** Admin metadata-suggestion review states: suggestionId -> APPROVED/DISMISSED. */
+    var suggestionStates by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    // Stage 9 — membership (local state; charging NOT CONFIGURED)
+    var planId by mutableStateOf(PlanId.FREE)
+        private set
+    var planSource by mutableStateOf(PlanSource.FREE)
+        private set
+    var planExpiresAt by mutableStateOf(0L)
+        private set
+    var planPriceOverrides by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    var planEnabled by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    var promoCodes by mutableStateOf<List<PromoCode>>(emptyList())
+        private set
+    var promoRedemptions by mutableStateOf<List<PromoRedemption>>(emptyList())
+        private set
+    var appliedPromo by mutableStateOf<PromoRedemption?>(null)
+        private set
+    var payments by mutableStateOf<List<PaymentRecord>>(emptyList())
+        private set
+
     fun can(permission: Permission): Boolean = adminMode && adminRole.can(permission)
 
     init {
@@ -179,6 +214,131 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun toggleFavorite(id: String) {
         favorites = if (id in favorites) favorites - id else favorites + id
         save()
+    }
+
+    // --- Stage 10 personalization signals -----------------------------------
+
+    fun isLiked(id: String): Boolean = id in likes
+    fun toggleLike(id: String) {
+        likes = if (id in likes) likes - id else likes + id
+        if (id in likes) notInterested = notInterested - id
+        save()
+    }
+
+    fun isNotInterested(id: String): Boolean = id in notInterested
+    fun toggleNotInterested(id: String) {
+        notInterested = if (id in notInterested) notInterested - id else notInterested + id
+        if (id in notInterested) likes = likes - id
+        save()
+    }
+
+    /** Clears like/not-interested signals and stops history feeding recommendations. */
+    fun resetRecommendations() {
+        likes = emptyList()
+        notInterested = emptyList()
+        recResetAt = System.currentTimeMillis()
+        save()
+    }
+
+    fun setSuggestionState(suggestionId: String, status: String) {
+        if (!can(Permission.MANAGE_CONTENT)) return
+        suggestionStates = suggestionStates + (suggestionId to status)
+        save()
+    }
+
+    // --- Stage 9 membership ---------------------------------------------------
+
+    /**
+     * Local preview-plan switcher for testing entitlements. This is NOT a
+     * purchase: no money moves, and the UI labels it as preview everywhere.
+     */
+    fun setPreviewPlan(plan: PlanId) {
+        if (plan == PlanId.FREE) {
+            planId = PlanId.FREE
+            planSource = PlanSource.FREE
+            planExpiresAt = 0L
+        } else {
+            planId = plan
+            planSource = PlanSource.PREVIEW
+            planExpiresAt = System.currentTimeMillis() + 30L * 86_400_000L
+        }
+        save()
+    }
+
+    /** Cancels back to Free. For a future paid plan this must go through the
+     *  server (Razorpay subscription cancel); locally it ends the preview. */
+    fun cancelPlan() {
+        planId = PlanId.FREE
+        planSource = PlanSource.FREE
+        planExpiresAt = 0L
+        save()
+    }
+
+    fun isPlanEnabled(plan: PlanId): Boolean = planEnabled[plan.name] ?: true
+
+    fun setPlanPrice(plan: PlanId, priceInr: Int): String? {
+        if (!can(Permission.MANAGE_PLANS)) return "No permission for role ${adminRole.label}"
+        if (priceInr < 0 || priceInr > 100_000) return "Price must be between 0 and 100000"
+        planPriceOverrides = planPriceOverrides + (plan.name to priceInr)
+        save()
+        return null
+    }
+
+    fun setPlanEnabled(plan: PlanId, enabled: Boolean) {
+        if (!can(Permission.MANAGE_PLANS)) return
+        planEnabled = planEnabled + (plan.name to enabled)
+        save()
+    }
+
+    fun upsertPromo(promo: PromoCode): String? {
+        if (!can(Permission.MANAGE_PLANS)) return "No permission for role ${adminRole.label}"
+        val code = promo.code.trim().uppercase()
+        if (code.length < 3 || code.length > 24) return "Code must be 3-24 characters"
+        if (!code.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+            return "Code may only contain letters, numbers, - and _"
+        }
+        if (promo.percentOff !in 1..90) return "Discount must be 1-90%"
+        if (promo.maxRedemptions < 1) return "Max redemptions must be at least 1"
+        if (promo.expiresAt <= System.currentTimeMillis()) return "Expiry must be in the future"
+        val normalized = promo.copy(code = code)
+        promoCodes = if (promoCodes.any { it.code == code }) {
+            promoCodes.map { if (it.code == code) normalized else it }
+        } else {
+            promoCodes + normalized
+        }
+        save()
+        return null
+    }
+
+    fun deletePromo(code: String) {
+        if (!can(Permission.MANAGE_PLANS)) return
+        promoCodes = promoCodes.filterNot { it.code == code }
+        save()
+    }
+
+    /**
+     * Redeems a promo code locally: validates and records the redemption.
+     * The discount applies at checkout once payments are configured; a promo
+     * alone never grants a paid plan. Returns an error or null on success.
+     */
+    fun redeemPromo(rawCode: String): String? {
+        val code = rawCode.trim().uppercase()
+        if (code.isEmpty()) return "Enter a promo code"
+        val promo = promoCodes.firstOrNull { it.code == code }
+            ?: return "Promo code not found"
+        if (!promo.active) return "This promo code is disabled"
+        if (promo.expiresAt <= System.currentTimeMillis()) return "This promo code has expired"
+        val used = promoRedemptions.count { it.code == code }
+        if (used >= promo.maxRedemptions) return "This promo code is fully redeemed"
+        if (promoRedemptions.any { it.code == code }) return "You already redeemed this code"
+        val redemption = PromoRedemption(
+            code = code, planId = promo.planId,
+            percentOff = promo.percentOff, redeemedAt = System.currentTimeMillis()
+        )
+        promoRedemptions = promoRedemptions + redemption
+        appliedPromo = redemption
+        save()
+        return null
     }
 
     fun progressFor(id: String): WatchProgress? = progress[id]
@@ -249,10 +409,22 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         save()
     }
 
-    /** Returns an error message, or null on success. */
+    /** Returns an error message, or null on success. Stage 7 input validation. */
     fun upsertTitle(item: TitleItem): String? {
         if (!can(Permission.MANAGE_CONTENT)) return "No permission for role ${adminRole.label}"
         if (item.title.isBlank()) return "Title is required"
+        if (item.title.length > 120) return "Title is too long (max 120 characters)"
+        if (item.description.length > 2000) return "Description is too long (max 2000 characters)"
+        if (item.year !in 1900..2100) return "Year must be between 1900 and 2100"
+        if (item.rating < 0.0 || item.rating > 10.0) return "Rating must be between 0 and 10"
+        if (item.popularity !in 0..100) return "Popularity must be between 0 and 100"
+        if (item.runtimeMin != null && item.runtimeMin <= 0) return "Runtime must be positive"
+        if (item.seasons < 0) return "Seasons cannot be negative"
+        if (item.genres.isEmpty()) return "At least one genre is required"
+        val asset = item.videoAssetUrl
+        if (!asset.isNullOrBlank() && !asset.startsWith("https://")) {
+            return "Video asset URL must be https:// (cleartext is blocked)"
+        }
         val existing = catalogTitles.any { it.id == item.id }
         catalogTitles = if (existing) {
             catalogTitles.map { if (it.id == item.id) item else it }
@@ -547,7 +719,104 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 }
                 val enabled = s.optJSONArray("homeSectionsEnabled").toStringList()
                     .mapNotNull { name -> runCatching { HomeSection.valueOf(name) }.getOrNull() }
-                if (enabled.isNotEmpty()) homeSectionsEnabled = enabled.toSet()
+                if (enabled.isNotEmpty()) {
+                    // Sections added in newer versions default to enabled.
+                    homeSectionsEnabled = enabled.toSet() +
+                        HomeSection.values().filter { it !in order }
+                }
+            }
+
+            // Stage 10 personalization signals
+            likes = root.optJSONArray("likes").toStringList()
+            notInterested = root.optJSONArray("notInterested").toStringList()
+            recResetAt = root.optLong("recResetAt", 0L)
+            val sugObj = root.optJSONObject("suggestionStates")
+            if (sugObj != null) {
+                val map = mutableMapOf<String, String>()
+                sugObj.keys().forEach { key -> map[key] = sugObj.optString(key) }
+                suggestionStates = map
+            }
+
+            // Stage 9 membership
+            val m = root.optJSONObject("membership")
+            if (m != null) {
+                planId = runCatching {
+                    PlanId.valueOf(m.optString("planId", PlanId.FREE.name))
+                }.getOrDefault(PlanId.FREE)
+                planSource = runCatching {
+                    PlanSource.valueOf(m.optString("planSource", PlanSource.FREE.name))
+                }.getOrDefault(PlanSource.FREE)
+                planExpiresAt = m.optLong("planExpiresAt", 0L)
+                val prices = m.optJSONObject("planPriceOverrides")
+                if (prices != null) {
+                    val map = mutableMapOf<String, Int>()
+                    prices.keys().forEach { key -> map[key] = prices.optInt(key) }
+                    planPriceOverrides = map
+                }
+                val enabledPlans = m.optJSONObject("planEnabled")
+                if (enabledPlans != null) {
+                    val map = mutableMapOf<String, Boolean>()
+                    enabledPlans.keys().forEach { key -> map[key] = enabledPlans.optBoolean(key, true) }
+                    planEnabled = map
+                }
+                val promoArr = m.optJSONArray("promoCodes")
+                if (promoArr != null) {
+                    promoCodes = (0 until promoArr.length()).map { i ->
+                        val o = promoArr.getJSONObject(i)
+                        PromoCode(
+                            code = o.optString("code"),
+                            percentOff = o.optInt("percentOff"),
+                            planId = runCatching {
+                                PlanId.valueOf(o.optString("planId", PlanId.PREMIUM.name))
+                            }.getOrDefault(PlanId.PREMIUM),
+                            expiresAt = o.optLong("expiresAt"),
+                            maxRedemptions = o.optInt("maxRedemptions", 1),
+                            active = o.optBoolean("active", true)
+                        )
+                    }
+                }
+                val redArr = m.optJSONArray("promoRedemptions")
+                if (redArr != null) {
+                    promoRedemptions = (0 until redArr.length()).map { i ->
+                        val o = redArr.getJSONObject(i)
+                        PromoRedemption(
+                            code = o.optString("code"),
+                            planId = runCatching {
+                                PlanId.valueOf(o.optString("planId", PlanId.PREMIUM.name))
+                            }.getOrDefault(PlanId.PREMIUM),
+                            percentOff = o.optInt("percentOff"),
+                            redeemedAt = o.optLong("redeemedAt")
+                        )
+                    }
+                }
+                val applied = m.optJSONObject("appliedPromo")
+                if (applied != null) {
+                    appliedPromo = PromoRedemption(
+                        code = applied.optString("code"),
+                        planId = runCatching {
+                            PlanId.valueOf(applied.optString("planId", PlanId.PREMIUM.name))
+                        }.getOrDefault(PlanId.PREMIUM),
+                        percentOff = applied.optInt("percentOff"),
+                        redeemedAt = applied.optLong("redeemedAt")
+                    )
+                }
+                val payArr = m.optJSONArray("payments")
+                if (payArr != null) {
+                    payments = (0 until payArr.length()).map { i ->
+                        val o = payArr.getJSONObject(i)
+                        PaymentRecord(
+                            id = o.optString("id"),
+                            planId = runCatching {
+                                PlanId.valueOf(o.optString("planId", PlanId.PREMIUM.name))
+                            }.getOrDefault(PlanId.PREMIUM),
+                            amountInr = o.optInt("amountInr"),
+                            status = o.optString("status"),
+                            provider = o.optString("provider"),
+                            providerOrderId = o.optString("providerOrderId"),
+                            createdAt = o.optLong("createdAt")
+                        )
+                    }
+                }
             }
             if (!SupabaseClient.configured) {
                 lastSyncStatus = "Local only — backend NOT CONFIGURED"
@@ -640,6 +909,59 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 put("refreshTokenEnc", storedRefreshToken?.let { SecureStore.encrypt(it) } ?: "")
                 put("homeSectionOrder", JSONArray(homeSectionOrder.map { it.name }))
                 put("homeSectionsEnabled", JSONArray(homeSectionsEnabled.map { it.name }))
+            })
+            // Stage 10 personalization signals
+            root.put("likes", JSONArray(likes))
+            root.put("notInterested", JSONArray(notInterested))
+            root.put("recResetAt", recResetAt)
+            root.put("suggestionStates", JSONObject().apply {
+                suggestionStates.forEach { (k, v) -> put(k, v) }
+            })
+            // Stage 9 membership
+            root.put("membership", JSONObject().apply {
+                put("planId", planId.name)
+                put("planSource", planSource.name)
+                put("planExpiresAt", planExpiresAt)
+                put("planPriceOverrides", JSONObject().apply {
+                    planPriceOverrides.forEach { (k, v) -> put(k, v) }
+                })
+                put("planEnabled", JSONObject().apply {
+                    planEnabled.forEach { (k, v) -> put(k, v) }
+                })
+                put("promoCodes", JSONArray().apply {
+                    promoCodes.forEach { p ->
+                        put(JSONObject().apply {
+                            put("code", p.code); put("percentOff", p.percentOff)
+                            put("planId", p.planId.name); put("expiresAt", p.expiresAt)
+                            put("maxRedemptions", p.maxRedemptions); put("active", p.active)
+                        })
+                    }
+                })
+                put("promoRedemptions", JSONArray().apply {
+                    promoRedemptions.forEach { r ->
+                        put(JSONObject().apply {
+                            put("code", r.code); put("planId", r.planId.name)
+                            put("percentOff", r.percentOff); put("redeemedAt", r.redeemedAt)
+                        })
+                    }
+                })
+                appliedPromo?.let { r ->
+                    put("appliedPromo", JSONObject().apply {
+                        put("code", r.code); put("planId", r.planId.name)
+                        put("percentOff", r.percentOff); put("redeemedAt", r.redeemedAt)
+                    })
+                }
+                put("payments", JSONArray().apply {
+                    payments.forEach { p ->
+                        put(JSONObject().apply {
+                            put("id", p.id); put("planId", p.planId.name)
+                            put("amountInr", p.amountInr); put("status", p.status)
+                            put("provider", p.provider)
+                            put("providerOrderId", p.providerOrderId)
+                            put("createdAt", p.createdAt)
+                        })
+                    }
+                })
             })
             file.writeText(root.toString())
         } catch (e: Exception) {

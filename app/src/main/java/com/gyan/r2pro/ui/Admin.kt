@@ -304,7 +304,7 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, bottom = 120.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp)
     ) {
         item {
             GlassTextField(query, { query = it.take(80) }, "Search titles", Modifier.fillMaxWidth())
@@ -550,7 +550,7 @@ private fun AdminHome(state: AppState) {
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, bottom = 120.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp)
     ) {
         item {
             Text("Home sections", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)

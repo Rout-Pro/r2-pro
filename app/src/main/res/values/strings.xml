@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stage 15: core UI strings. English is the source language; Hindi ships
+     in values-hi. Spanish/French/Japanese/Korean/Arabic are structured in
+     AppLanguages and marked coming soon until translations land. -->
+<resources>
+    <string name="app_name">R2 PRO</string>
+    <string name="tagline">YOUR CINEMA. YOUR WORLD.</string>
+
+    <!-- Bottom navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_explore">Explore</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_my_list">My List</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Home -->
+    <string name="home_greeting">Good evening, %1$s</string>
+    <string name="home_continue_watching">Continue Watching</string>
+    <string name="home_trending_movies">Trending Movies</string>
+    <string name="home_popular_anime">Popular Anime</string>
+    <string name="home_recently_added">Recently Added</string>
+    <string name="home_popular_series">Popular Series</string>
+    <string name="home_top_rated">Top Rated</string>
+    <string name="home_recommended">Recommended For You</string>
+    <string name="home_recently_watched">Recently Watched</string>
+    <string name="home_watch_now">Watch Now</string>
+    <string name="home_more_info">More Info</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_notifications">Notifications</string>
+
+    <!-- Explore / Search -->
+    <string name="explore_title">Explore</string>
+    <string name="explore_subtitle">Movies, anime and series — filtered your way.</string>
+    <string name="search_title">Search</string>
+    <string name="search_hint">Movies, anime, series, moods...</string>
+    <string name="search_recent">Recent Searches</string>
+    <string name="search_trending">Trending Searches</string>
+    <string name="search_clear">Clear</string>
+
+    <!-- My List / Profile -->
+    <string name="my_list_title">My List</string>
+    <string name="my_list_subtitle">Everything you saved, in one glass shelf.</string>
+    <string name="profile_title">Profile</string>
+    <string name="profile_preferences">Preferences</string>
+    <string name="profile_notifications">Notifications</string>
+    <string name="profile_privacy">Privacy</string>
+    <string name="profile_sign_out">Sign Out</string>
+    <string name="profile_watch_history">Watch History</string>
+
+    <!-- Membership -->
+    <string name="membership_title">Membership</string>
+    <string name="membership_view_plans">View Plans</string>
+    <string name="plan_free">Free</string>
+    <string name="plan_premium">Premium</string>
+    <string name="plan_ultimate">Ultimate</string>
+
+    <!-- Player -->
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_skip_intro">Skip Intro</string>
+    <string name="player_next_episode">Next episode</string>
+    <string name="player_previous_episode">Previous episode</string>
+    <string name="player_back_10">Back 10 seconds</string>
+    <string name="player_forward_10">Forward 10 seconds</string>
+    <string name="player_autoplay_next">Auto-play next</string>
+    <string name="player_sample_stream">Sample preview stream</string>
+
+    <!-- Details -->
+    <string name="details_play_now">Play Now</string>
+    <string name="details_add_my_list">Add to My List</string>
+    <string name="details_in_my_list">In My List</string>
+    <string name="details_cast">Cast</string>
+    <string name="details_episodes">Episodes</string>
+    <string name="details_similar">Similar Titles</string>
+    <string name="details_download">Download</string>
+    <string name="details_reviews">Reviews</string>
+
+    <!-- Community / downloads / profiles -->
+    <string name="community_title">Community</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="profiles_title">Profiles</string>
+    <string name="who_watching">Who is watching?</string>
+    <string name="details_trailer">Trailer</string>
+    <string name="profile_community">Community</string>
+    <string name="profile_downloads">Downloads</string>
+    <string name="profile_profiles">Profiles</string>
+    <string name="settings_app_language">App Language</string>
+    <string name="settings_audio_language">Audio Language</string>
+    <string name="settings_data_saver">Data Saver</string>
+    <string name="settings_download_quality">Download Quality</string>
+    <string name="settings_high_contrast">High Contrast Text</string>
+    <string name="settings_reduced_motion">Reduced Motion</string>
+    <string name="settings_region">Region</string>
+    <string name="settings_subtitle_bg">Subtitle Background</string>
+    <string name="settings_subtitle_size">Subtitle Size</string>
+    <string name="settings_wifi_only">Download on Wi-Fi Only</string>
+</resources>

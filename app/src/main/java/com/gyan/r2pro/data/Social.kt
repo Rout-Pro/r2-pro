@@ -67,6 +67,8 @@ object CollectionShareCodec {
 
     /** Returns (name, owner, titleIds) or null when the code is invalid. */
     fun decode(code: String): Triple<String, String, List<String>>? = runCatching {
+        // Cap input: a pasted mega-string must not OOM / hang the parser.
+        if (code.length > 100_000) return null
         val trimmed = code.trim()
         val body = when {
             trimmed.startsWith(PREFIX) -> trimmed.removePrefix(PREFIX)
@@ -80,7 +82,7 @@ object CollectionShareCodec {
         if (name.isBlank()) return null
         val rawTitles = fields["titles"] as? List<*> ?: return null
         val ids = rawTitles.mapNotNull { it as? String }
-            .filter { it.isNotBlank() }.distinct().take(200)
+            .filter { it.isNotBlank() && it.length <= 128 }.distinct().take(200)
         if (ids.isEmpty()) return null
         Triple(name, (fields["owner"] as? String)?.take(40).orEmpty(), ids)
     }.getOrNull()
@@ -125,13 +127,16 @@ private object MiniJson {
             while (index < text.length && text[index].isWhitespace()) index++
         }
 
-        fun parseValue(): Any? {
+        fun parseValue(depth: Int = 0): Any? {
+            // Deeply nested input ([[[[...]]]]) previously recursed until
+            // StackOverflowError, which runCatching does not catch -> crash.
+            if (depth > 32) return null
             lastWasNull = false
             skipWhitespace()
             if (atEnd()) return null
             return when (text[index]) {
-                '{' -> parseObject()
-                '[' -> parseArray()
+                '{' -> parseObject(depth)
+                '[' -> parseArray(depth)
                 '"' -> parseString()
                 't' -> parseLiteral("true", true)
                 'f' -> parseLiteral("false", false)
@@ -140,7 +145,7 @@ private object MiniJson {
             }
         }
 
-        private fun parseObject(): Map<String, Any?>? {
+        private fun parseObject(depth: Int): Map<String, Any?>? {
             if (!consume('{')) return null
             val out = linkedMapOf<String, Any?>()
             skipWhitespace()
@@ -150,7 +155,7 @@ private object MiniJson {
                 val key = parseString() ?: return null
                 skipWhitespace()
                 if (!consume(':')) return null
-                val value = parseValue()
+                val value = parseValue(depth + 1)
                 // JSON null is a valid value; distinguish it from parse failure
                 // by checking whether the literal was actually consumed.
                 if (value == null && !lastWasNull) return null
@@ -161,13 +166,13 @@ private object MiniJson {
             }
         }
 
-        private fun parseArray(): List<Any?>? {
+        private fun parseArray(depth: Int): List<Any?>? {
             if (!consume('[')) return null
             val out = mutableListOf<Any?>()
             skipWhitespace()
             if (consume(']')) return out
             while (true) {
-                val value = parseValue()
+                val value = parseValue(depth + 1)
                 if (value == null && !lastWasNull) return null
                 out += value
                 skipWhitespace()
@@ -310,18 +315,51 @@ data class LocalProfile(
     val ageCapLabel: String get() = if (maxAge >= 99) "All ratings" else "Up to $maxAge+"
 }
 
-/** Salted SHA-256 for the parental PIN. The raw PIN is never stored. */
+/**
+ * Salted PBKDF2-HMAC-SHA256 for the parental PIN. The raw PIN is never
+ * stored. A 4-8 digit PIN has tiny entropy, so a single fast SHA-256 (the
+ * old format) is brute-forced instantly if the state file ever leaks;
+ * PBKDF2 makes each guess expensive. Legacy SHA-256 hashes still verify
+ * (AppState rehashes them to PBKDF2 after a successful verify).
+ */
 object PinHasher {
-    fun hash(pin: String, salt: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+    private const val ITERATIONS = 50_000
+    private const val PREFIX = "pbkdf2"
+
+    fun hash(pin: String, salt: String): String =
+        "$PREFIX:$ITERATIONS:${pbkdf2(pin, salt, ITERATIONS)}"
+
+    fun isLegacyHash(stored: String): Boolean = !stored.startsWith("$PREFIX:")
+
+    private fun pbkdf2(pin: String, salt: String, iterations: Int): String {
+        val spec = javax.crypto.spec.PBEKeySpec(
+            pin.toCharArray(), salt.toByteArray(Charsets.UTF_8), iterations, 256
+        )
+        val key = javax.crypto.SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256").generateSecret(spec)
+        spec.clearPassword()
+        return key.encoded.joinToString("") { "%02x".format(it) }
     }
 
     fun verify(pin: String, salt: String, expectedHash: String): Boolean {
-        val actual = hash(pin, salt).toByteArray(Charsets.UTF_8)
-        val expected = expectedHash.lowercase().toByteArray(Charsets.UTF_8)
-        return MessageDigest.isEqual(actual, expected)
+        val expected = expectedHash.trim().lowercase()
+        val actual = if (expected.startsWith("$PREFIX:")) {
+            val parts = expected.split(":")
+            if (parts.size != 3) return false
+            // Cap iterations from stored data so a tampered hash cannot hang verify.
+            val iterations = parts[1].toIntOrNull()?.takeIf { it in 1..500_000 }
+                ?: return false
+            "$PREFIX:$iterations:${pbkdf2(pin, salt, iterations)}"
+        } else {
+            // Legacy single-round SHA-256 (pre-upgrade stored hashes).
+            MessageDigest.getInstance("SHA-256")
+                .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
+        return MessageDigest.isEqual(
+            actual.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
     }
 
     fun newSalt(): String {

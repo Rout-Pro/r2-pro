@@ -74,6 +74,7 @@ import com.gyan.r2pro.ui.ExploreScreen
 import com.gyan.r2pro.ui.GlassCard
 import com.gyan.r2pro.ui.GlassIconButton
 import com.gyan.r2pro.ui.HomeScreen
+import com.gyan.r2pro.ui.MembershipScreen
 import com.gyan.r2pro.ui.MetaText
 import com.gyan.r2pro.ui.MyListScreen
 import com.gyan.r2pro.ui.PlayerScreen
@@ -138,6 +139,7 @@ private sealed interface Screen {
     data class Details(val titleId: String, val fromTab: Tab) : Screen
     data class Player(val titleId: String, val episode: Int, val fromTab: Tab, val fromDetails: Boolean) : Screen
     data object Admin : Screen
+    data object Membership : Screen
 }
 
 @Composable
@@ -152,6 +154,7 @@ private fun R2ProApp() {
         is Screen.Details -> s.fromTab
         is Screen.Player -> s.fromTab
         is Screen.Admin -> Tab.PROFILE
+        is Screen.Membership -> Tab.PROFILE
     }
 
     fun openDetails(item: TitleItem) {
@@ -209,7 +212,8 @@ private fun R2ProApp() {
                         state = state,
                         onOpen = ::openDetails,
                         onSignOut = { state.signOut() },
-                        onAdmin = { screen = Screen.Admin }
+                        onAdmin = { screen = Screen.Admin },
+                        onMembership = { screen = Screen.Membership }
                     )
                 }
 
@@ -255,11 +259,19 @@ private fun R2ProApp() {
                         onOpen = { item -> screen = Screen.Details(item.id, Tab.PROFILE) }
                     )
                 }
+
+                is Screen.Membership -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.PROFILE) }
+                    MembershipScreen(
+                        state = state,
+                        onBack = { screen = Screen.TabScreen(Tab.PROFILE) }
+                    )
+                }
             }
         }
 
         // Floating Liquid Glass dock (hidden in player and admin)
-        if (screen !is Screen.Player && screen !is Screen.Admin) {
+        if (screen !is Screen.Player && screen !is Screen.Admin && screen !is Screen.Membership) {
             GlassDock(
                 current = currentTab,
                 onSelect = { tab -> screen = Screen.TabScreen(tab) },

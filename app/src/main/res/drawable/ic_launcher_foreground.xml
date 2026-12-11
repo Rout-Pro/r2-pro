@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R2 PRO adaptive icon foreground: silver-white "R2" monogram drawn with
+     rounded strokes inside the 72dp safe zone, over a thin glass ring.
+     Vector only — no raster assets. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Thin glass ring -->
+    <path
+        android:pathData="M54,18a36,36 0,1 0,0.001 0z"
+        android:strokeWidth="1.4"
+        android:strokeColor="#40FFFFFF"
+        android:fillColor="#00000000" />
+
+    <!-- Letter R -->
+    <path
+        android:pathData="M31,71 L31,37 L44,37 Q54,37 54,45.5 Q54,54 44,54 L31,54"
+        android:strokeWidth="6.5"
+        android:strokeColor="#F2F4F8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M42.5,54 L55,71"
+        android:strokeWidth="6.5"
+        android:strokeColor="#F2F4F8"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Number 2 -->
+    <path
+        android:pathData="M64,45.5 Q64,37 71.5,37 Q79,37 79,43.5 Q79,50 71.5,56 L63,71 L80,71"
+        android:strokeWidth="6.5"
+        android:strokeColor="#F2F4F8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Small play triangle accent under the monogram -->
+    <path
+        android:pathData="M50,80 L50,88 L57,84 Z"
+        android:fillColor="#A7ADB8" />
+</vector>

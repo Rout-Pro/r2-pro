@@ -225,7 +225,7 @@ fun MyListScreen(
                     )
                 } else {
                     state.collections.forEach { collection ->
-                        CollectionRow(collection, state, onOpen)
+                        CollectionRow(state, collection, onOpen)
                         Spacer(Modifier.height(10.dp))
                     }
                 }

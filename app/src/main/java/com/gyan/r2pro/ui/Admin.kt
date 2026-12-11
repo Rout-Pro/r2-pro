@@ -55,8 +55,14 @@ import com.gyan.r2pro.data.AppState
 import com.gyan.r2pro.data.Availability
 import com.gyan.r2pro.data.BackendConfig
 import com.gyan.r2pro.data.ContentType
+import com.gyan.r2pro.data.EntitlementManager
 import com.gyan.r2pro.data.Episode
+import com.gyan.r2pro.data.MetadataQuality
+import com.gyan.r2pro.data.PaymentsConfig
 import com.gyan.r2pro.data.Permission
+import com.gyan.r2pro.data.PlanId
+import com.gyan.r2pro.data.Plans
+import com.gyan.r2pro.data.PromoCode
 import com.gyan.r2pro.data.TitleItem
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -77,6 +83,8 @@ private enum class AdminTab(val label: String, val permission: Permission) {
     GENRES("Genres", Permission.MANAGE_GENRES),
     HOME("Home", Permission.MANAGE_HOME),
     REPORTS("Reports", Permission.MODERATE_REPORTS),
+    PLANS("Plans", Permission.MANAGE_PLANS),
+    QUALITY("Quality", Permission.MANAGE_CONTENT),
     ERRORS("Errors", Permission.VIEW_SYSTEM),
     SYSTEM("System", Permission.VIEW_SYSTEM)
 }
@@ -149,6 +157,8 @@ fun AdminScreen(
                     AdminTab.GENRES -> AdminGenres(state)
                     AdminTab.HOME -> AdminHome(state)
                     AdminTab.REPORTS -> AdminReports(state, onOpen)
+                    AdminTab.PLANS -> AdminPlans(state)
+                    AdminTab.QUALITY -> AdminQuality(state, onOpen)
                     AdminTab.ERRORS -> AdminErrors(state)
                     AdminTab.SYSTEM -> AdminSystem(state)
                 }
@@ -944,5 +954,356 @@ private fun EditorToggle(label: String, checked: Boolean, onChange: (Boolean) ->
                 uncheckedBorderColor = R2.GlassBorder
             )
         )
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// Stage 9 — Plans, promo codes, payment records (Super Admin)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AdminPlans(state: AppState) {
+    var status by remember { mutableStateOf<String?>(null) }
+    var promoCode by remember { mutableStateOf("") }
+    var promoPercent by remember { mutableStateOf("20") }
+    var promoPlan by remember { mutableStateOf(PlanId.PREMIUM) }
+    var promoDays by remember { mutableStateOf("30") }
+    var promoMax by remember { mutableStateOf("100") }
+
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        MetaText(
+            "Plan prices and promo codes save on this device and apply to the " +
+                "Membership screen immediately. Razorpay: ${PaymentsConfig.status} — " +
+                "real charging needs the create-order + razorpay-webhook Edge " +
+                "Functions and server-side secrets.",
+            size = 12
+        )
+        status?.let {
+            Spacer(Modifier.height(10.dp))
+            Text(it, color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        }
+        Spacer(Modifier.height(18.dp))
+
+        Text("Plan Configuration", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Plans.definitions.forEach { plan ->
+            var priceText by remember(plan.id, state.planPriceOverrides[plan.id.name]) {
+                mutableStateOf(
+                    (state.planPriceOverrides[plan.id.name] ?: plan.defaultPriceInr).toString()
+                )
+            }
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                plan.id.label, color = R2.TextPrimary,
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold
+                            )
+                            MetaText(
+                                "Quality cap ${plan.qualityCap} • up to " +
+                                    "${plan.profilesLimit} profiles",
+                                color = R2.TextMuted, size = 11
+                            )
+                        }
+                        Switch(
+                            checked = state.isPlanEnabled(plan.id),
+                            onCheckedChange = { state.setPlanEnabled(plan.id, it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = R2.OnAccent,
+                                checkedTrackColor = R2.Accent,
+                                uncheckedThumbColor = R2.TextSecondary,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.14f),
+                                uncheckedBorderColor = R2.GlassBorder
+                            )
+                        )
+                    }
+                    if (plan.id != PlanId.FREE) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                GlassTextField(
+                                    value = priceText,
+                                    onValueChange = { priceText = it.filter { c -> c.isDigit() }.take(6) },
+                                    label = "Monthly price (INR)",
+                                    keyboardType = KeyboardType.Number,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            GlassButton(
+                                text = "Save",
+                                icon = Icons.Filled.Check,
+                                onClick = {
+                                    val price = priceText.toIntOrNull()
+                                    status = if (price == null) {
+                                        "Enter a valid price for ${plan.id.label}."
+                                    } else {
+                                        state.setPlanPrice(plan.id, price)
+                                            ?: "${plan.id.label} price set to ₹$price/month."
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("Promo Codes", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                GlassTextField(
+                    value = promoCode,
+                    onValueChange = { promoCode = it.uppercase().take(24) },
+                    label = "Code (e.g. LAUNCH20)",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Plans.definitions.filter { it.id != PlanId.FREE }.forEach { plan ->
+                        GlassChip(plan.id.label, promoPlan == plan.id, { promoPlan = plan.id })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        GlassTextField(
+                            value = promoPercent,
+                            onValueChange = { promoPercent = it.filter { c -> c.isDigit() }.take(2) },
+                            label = "Percent off",
+                            keyboardType = KeyboardType.Number,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        GlassTextField(
+                            value = promoDays,
+                            onValueChange = { promoDays = it.filter { c -> c.isDigit() }.take(4) },
+                            label = "Valid days",
+                            keyboardType = KeyboardType.Number,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        GlassTextField(
+                            value = promoMax,
+                            onValueChange = { promoMax = it.filter { c -> c.isDigit() }.take(6) },
+                            label = "Max uses",
+                            keyboardType = KeyboardType.Number,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                GlassButton(
+                    text = "Create Promo Code",
+                    icon = Icons.Filled.Add,
+                    filled = true,
+                    onClick = {
+                        val percent = promoPercent.toIntOrNull()
+                        val days = promoDays.toIntOrNull()
+                        val maxUses = promoMax.toIntOrNull()
+                        status = when {
+                            percent == null || days == null || maxUses == null ->
+                                "Percent, valid days and max uses must be numbers."
+                            days < 1 -> "Valid days must be at least 1."
+                            else -> state.upsertPromo(
+                                PromoCode(
+                                    code = promoCode,
+                                    percentOff = percent,
+                                    planId = promoPlan,
+                                    expiresAt = System.currentTimeMillis() +
+                                        days * 86_400_000L,
+                                    maxRedemptions = maxUses
+                                )
+                            ) ?: "Promo code ${promoCode.trim().uppercase()} created."
+                        }
+                        if (status?.endsWith("created.") == true) promoCode = ""
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (state.promoCodes.isEmpty()) {
+            EmptyState(
+                "No promo codes yet",
+                "Create one above; users redeem it on the Membership screen. " +
+                    "The discount applies at checkout once payments are configured."
+            )
+        } else {
+            state.promoCodes.forEach { promo ->
+                val used = state.promoRedemptions.count { it.code == promo.code }
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${promo.code} — ${promo.percentOff}% off ${promo.planId.label}",
+                                color = R2.TextPrimary, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            MetaText(
+                                "Used $used/${promo.maxRedemptions} • expires " +
+                                    SimpleDateFormat("d MMM yyyy", Locale.ENGLISH)
+                                        .format(Date(promo.expiresAt)) +
+                                    if (promo.active) "" else " • disabled",
+                                color = R2.TextMuted, size = 11
+                            )
+                        }
+                        GlassIconButton(
+                            Icons.Filled.Delete, "Delete ${promo.code}",
+                            onClick = { state.deletePromo(promo.code) },
+                            size = 38.dp, iconSize = 18.dp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text("Payment Records", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        if (state.payments.isEmpty()) {
+            EmptyState(
+                "No payment records",
+                "Records appear only from verified Razorpay webhooks. " +
+                    "Current local plan: ${EntitlementManager.currentPlan(state).id.label} " +
+                    "(${state.planSource.name.lowercase()})."
+            )
+        } else {
+            state.payments.forEach { payment ->
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${payment.planId.label} • ${payment.status}",
+                                color = R2.TextPrimary, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            MetaText(
+                                "${payment.provider} • ${payment.providerOrderId}",
+                                color = R2.TextMuted, size = 11
+                            )
+                        }
+                        Text(
+                            "₹${payment.amountInr}",
+                            color = R2.TextPrimary, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10 — Metadata quality checks + suggestion review queue
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AdminQuality(state: AppState, onOpen: (TitleItem) -> Unit) {
+    val issues = remember(state.catalogTitles) {
+        MetadataQuality.issues(state.catalogTitles)
+    }
+    val pending = issues.filter { state.suggestionStates[it.suggestionId] == null }
+    val reviewed = issues.filter { state.suggestionStates[it.suggestionId] != null }
+
+    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        MetaText(
+            "Automated checks over the real catalog. Suggestions need human " +
+                "review before anything changes — approving only marks the " +
+                "suggestion reviewed; edit the title to fix it.",
+            size = 12
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("Open issues", pending.size.toString(), Modifier.weight(1f))
+            StatCard("Reviewed", reviewed.size.toString(), Modifier.weight(1f))
+            StatCard("Titles checked", state.catalogTitles.size.toString(), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(20.dp))
+
+        if (issues.isEmpty()) {
+            EmptyState(
+                "Catalog looks clean",
+                "No metadata issues found: descriptions, cast, genres, ratings, " +
+                    "episodes and availability all pass the checks."
+            )
+        }
+
+        pending.forEach { issue ->
+            val item = state.findTitle(issue.titleId)
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        issue.titleName, color = R2.TextPrimary,
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MetaText(issue.issue, size = 13)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassButton(
+                            text = "Approve",
+                            icon = Icons.Filled.Check,
+                            onClick = { state.setSuggestionState(issue.suggestionId, "APPROVED") }
+                        )
+                        GlassButton(
+                            text = "Dismiss",
+                            icon = Icons.Filled.Close,
+                            onClick = { state.setSuggestionState(issue.suggestionId, "DISMISSED") }
+                        )
+                        if (item != null) {
+                            GlassButton(
+                                text = "Open",
+                                icon = Icons.Filled.Edit,
+                                onClick = { onOpen(item) }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        if (reviewed.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("Reviewed", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            reviewed.forEach { issue ->
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                issue.titleName, color = R2.TextSecondary,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            MetaText(issue.issue, color = R2.TextMuted, size = 12)
+                        }
+                        MetaText(
+                            state.suggestionStates[issue.suggestionId] ?: "",
+                            color = R2.TextMuted, size = 11
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
     }
 }

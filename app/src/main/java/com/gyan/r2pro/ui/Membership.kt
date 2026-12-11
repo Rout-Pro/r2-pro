@@ -50,8 +50,6 @@ import com.gyan.r2pro.data.PlanId
 import com.gyan.r2pro.data.PlanSource
 import com.gyan.r2pro.data.Plans
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -148,8 +146,14 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                                 },
                                 icon = Icons.Filled.Close,
                                 onClick = {
+                                    // Capture before cancelling: cancelPlan()
+                                    // resets planSource to FREE, so checking
+                                    // afterwards always took the preview
+                                    // branch (paid users were told their
+                                    // "preview plan ended").
+                                    val wasPaid = state.planSource == PlanSource.PAID
                                     state.cancelPlan()
-                                    notice = if (state.planSource == PlanSource.PAID) {
+                                    notice = if (wasPaid) {
                                         "Cancellation recorded locally. Server-side " +
                                             "cancellation activates with Razorpay."
                                     } else {
@@ -207,10 +211,19 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         } else if (!busy) {
                             busy = true
                             scope.launch {
-                                notice = CheckoutProviders.active().startCheckout(
-                                    plan, EntitlementManager.priceFor(state, plan.id)
-                                )
-                                busy = false
+                                // try/finally: if checkout ever throws, busy
+                                // must not stay true forever (every upgrade
+                                // button dead until the screen is reopened).
+                                notice = try {
+                                    CheckoutProviders.active().startCheckout(
+                                        plan, EntitlementManager.priceFor(state, plan.id)
+                                    )
+                                } catch (e: Exception) {
+                                    "Checkout could not start: " +
+                                        "${e.message ?: "unknown error"}. No charge was made."
+                                } finally {
+                                    busy = false
+                                }
                             }
                         }
                     }
@@ -245,7 +258,7 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         }
                         GlassTextField(
                             value = promoInput,
-                            onValueChange = { promoInput = it.uppercase().take(24) },
+                            onValueChange = { promoInput = it.uppercase(Locale.ROOT).take(24) },
                             label = "Enter promo code",
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -295,7 +308,7 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                                         )
                                     }
                                     Text(
-                                        "₹${payment.amountInr}",
+                                        "₹${payment.amountInr.coerceAtLeast(0)}",
                                         color = R2.TextPrimary, fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -323,7 +336,19 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         GlassChip(
                             text = plan.id.label,
                             selected = state.planId == plan.id && !expired,
-                            onClick = { state.setPreviewPlan(plan.id) }
+                            onClick = {
+                                if (state.planSource == PlanSource.PAID && !expired &&
+                                    state.planId != PlanId.FREE
+                                ) {
+                                    // Never let the testing switcher silently
+                                    // replace a real paid entitlement.
+                                    notice = "You have an active paid plan. " +
+                                        "Cancel it above before using the " +
+                                        "preview switcher."
+                                } else {
+                                    state.setPreviewPlan(plan.id)
+                                }
+                            }
                         )
                     }
                 }
@@ -380,8 +405,9 @@ private fun PlanCard(
     onInfo: (String) -> Unit,
     onUpgrade: () -> Unit
 ) {
-    val basePrice = state.planPriceOverrides[plan.id.name] ?: plan.defaultPriceInr
-    val effectivePrice = EntitlementManager.priceFor(state, plan.id)
+    val basePrice = (state.planPriceOverrides[plan.id.name] ?: plan.defaultPriceInr)
+        .coerceAtLeast(0)
+    val effectivePrice = EntitlementManager.priceFor(state, plan.id).coerceAtLeast(0)
     val enabled = state.isPlanEnabled(plan.id)
 
     GlassCard(
@@ -409,7 +435,11 @@ private fun PlanCard(
                         )
                     }
                     Text(
-                        if (basePrice == 0) "Free" else "₹$effectivePrice",
+                        // A paid plan priced 0 by admin override must not
+                        // read "Free" as if it were the Free plan.
+                        if (plan.id == PlanId.FREE) "Free"
+                        else if (basePrice == 0) "₹0"
+                        else "₹$effectivePrice",
                         color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold
                     )
                     if (basePrice > 0) MetaText("per month", color = R2.TextMuted, size = 11)
@@ -474,6 +504,7 @@ private fun PlanCard(
                     text = if (busy) "Please wait..." else "Upgrade to ${plan.id.label}",
                     icon = Icons.Filled.WorkspacePremium,
                     filled = true,
+                    enabled = !busy,
                     onClick = onUpgrade,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -506,7 +537,11 @@ private fun PlanCard(
     }
 }
 
+private val dateFormatter: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+        .withZone(java.time.ZoneId.systemDefault())
+
 private fun formatDate(epochMs: Long): String {
     if (epochMs <= 0) return "—"
-    return SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(epochMs))
+    return dateFormatter.format(java.time.Instant.ofEpochMilli(epochMs))
 }

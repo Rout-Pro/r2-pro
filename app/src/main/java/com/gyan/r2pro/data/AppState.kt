@@ -7,10 +7,14 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicLong
 
 /** Playback progress for one title (and episode, for series/anime). */
 data class WatchProgress(
@@ -100,8 +104,26 @@ interface UserLibraryRepository {
 
 class AppState(private val appContext: Context) : UserLibraryRepository {
 
+    private val idCounter = AtomicLong(0)
+    private fun nextId(prefix: String): String =
+        "${prefix}_${System.currentTimeMillis()}_${idCounter.incrementAndGet()}"
+
     private val file = File(appContext.filesDir, "r2pro_library.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Persistence: save() previously serialized the ENTIRE state (catalog,
+    // audit log, snapshots, Keystore encrypt) and wrote the file
+    // synchronously on the caller's thread — usually Main — on every tap,
+    // and writeText truncated the file first, so a process kill mid-save
+    // corrupted everything and the next load wiped user data via seeding.
+    // Now saves are coalesced (250ms), serialized+written on IO under
+    // saveLock, and written atomically via tmp-file + rename.
+    private val saveLock = Any()
+    private var savePending = false
+    private var saveDirtyAgain = false
+    private var saveGeneration = 0L
+    private var cachedEncTokenFor: String? = null
+    private var cachedEncToken: String = ""
     val metadataCache = MetadataCache(appContext)
 
     override var myList by mutableStateOf<List<String>>(emptyList())
@@ -124,13 +146,42 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     var transientTitles by mutableStateOf<Map<String, TitleItem>>(emptyMap())
         private set
 
-    val publishedTitles: List<TitleItem> get() = catalogTitles.filter { it.published }
+    // Identity-keyed caches: these getters run many times per recomposition
+    // and previously re-filtered/re-scanned the whole catalog every access.
+    // Catalog lists are replaced immutably, so identity is a sound key.
+    private var publishedCacheFor: List<TitleItem>? = null
+    private var publishedCache: List<TitleItem> = emptyList()
+    private var catalogByIdFor: List<TitleItem>? = null
+    private var catalogById: Map<String, TitleItem> = emptyMap()
 
-    fun findTitle(id: String): TitleItem? =
-        catalogTitles.firstOrNull { it.id == id } ?: transientTitles[id]
+    val publishedTitles: List<TitleItem>
+        get() {
+            val catalog = catalogTitles
+            if (publishedCacheFor !== catalog) {
+                publishedCache = catalog.filter { it.published }
+                publishedCacheFor = catalog
+            }
+            return publishedCache
+        }
+
+    fun findTitle(id: String): TitleItem? {
+        val catalog = catalogTitles
+        if (catalogByIdFor !== catalog) {
+            catalogById = catalog.associateBy { it.id }
+            catalogByIdFor = catalog
+        }
+        return catalogById[id] ?: transientTitles[id]
+    }
 
     fun registerTransient(items: List<TitleItem>) {
-        transientTitles = transientTitles + items.associateBy { it.id }
+        if (items.isEmpty()) return
+        // Cap growth: every search/details visit registered titles forever.
+        val merged = LinkedHashMap(transientTitles)
+        items.forEach { merged[it.id] = it }
+        while (merged.size > 200) {
+            merged.remove(merged.keys.first())
+        }
+        transientTitles = merged
     }
 
     fun similarTo(item: TitleItem, limit: Int = 8): List<TitleItem> =
@@ -243,6 +294,9 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             return "Username may only contain letters, numbers, _ and ."
         }
         if (newBio.length > 160) return "Bio must be 160 characters or less"
+        if (visibility !in setOf("Public", "Friends", "Private")) {
+            return "Visibility must be Public, Friends or Private"
+        }
         username = u
         bio = newBio.trim()
         avatarSeed = newAvatarSeed
@@ -267,10 +321,13 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     /** One review per user per title; re-rating updates it. */
     fun submitReview(titleId: String, stars: Int, text: String): String? {
         if (stars !in 1..5) return "Pick 1-5 stars"
+        findTitle(titleId)?.let {
+            if (ageBlocked(it)) return "Blocked by parental controls for this profile"
+        }
         if (text.length > 1000) return "Review must be 1000 characters or less"
         val existing = myReview(titleId)
         val review = Review(
-            id = existing?.id ?: "rev_${System.currentTimeMillis()}",
+            id = existing?.id ?: nextId("rev"),
             titleId = titleId, author = username, stars = stars,
             text = text.trim(), createdAt = System.currentTimeMillis(),
             reported = existing?.reported ?: false
@@ -304,7 +361,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         if (titleIds.isEmpty()) return "Add at least one title"
         collections = listOf(
             TitleCollection(
-                id = "col_${System.currentTimeMillis()}",
+                id = nextId("col"),
                 name = n, titleIds = titleIds.distinct(),
                 createdAt = System.currentTimeMillis()
             )
@@ -319,6 +376,11 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     }
 
     fun toggleInCollection(collectionId: String, titleId: String) {
+        val adding = collections.firstOrNull { it.id == collectionId }
+            ?.let { titleId !in it.titleIds } == true
+        if (adding) {
+            findTitle(titleId)?.let { if (ageBlocked(it)) return }
+        }
         collections = collections.map { col ->
             if (col.id != collectionId) col
             else col.copy(
@@ -337,13 +399,15 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         val decoded = CollectionShareCodec.decode(code)
             ?: return "That does not look like an R2 PRO collection code"
         val (name, owner, ids) = decoded
-        val known = ids.filter { findTitle(it) != null }
+        val known = ids.filter { id ->
+            findTitle(id)?.let { !ageBlocked(it) } == true
+        }
         if (known.isEmpty()) {
             return "None of the titles in this collection exist in your catalog"
         }
         collections = listOf(
             TitleCollection(
-                id = "col_${System.currentTimeMillis()}",
+                id = nextId("col"),
                 name = name, titleIds = known,
                 createdAt = System.currentTimeMillis(),
                 importedFrom = owner.ifBlank { null }
@@ -355,7 +419,9 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     /** Adds every title in a collection to My List. Returns how many were new. */
     fun addCollectionToMyList(collection: TitleCollection): Int {
-        val newOnes = collection.titleIds.filter { it !in myList && findTitle(it) != null }
+        val newOnes = collection.titleIds.filter { id ->
+            id !in myList && findTitle(id)?.let { !ageBlocked(it) } == true
+        }
         if (newOnes.isNotEmpty()) {
             myList = myList + newOnes
             save()
@@ -417,10 +483,18 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         if (!item.playable) {
             return null to (item.playBlockedReason ?: "This title is not playable yet")
         }
-        val code = (1..6).map { "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".random() }
-            .joinToString("")
+        if (ageBlocked(item)) {
+            return null to "Blocked by parental controls for this profile"
+        }
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = SecureRandom()
+        var code: String
+        do {
+            code = (1..6).map { alphabet[random.nextInt(alphabet.length)] }
+                .joinToString("")
+        } while (watchParties.any { it.active && it.inviteCode == code })
         val party = WatchParty(
-            id = "party_${System.currentTimeMillis()}",
+            id = nextId("party"),
             inviteCode = code,
             titleId = item.id, titleName = item.title, episode = episode,
             hostUsername = username, createdAt = System.currentTimeMillis()
@@ -455,12 +529,15 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun sendPartyMessage(partyId: String, text: String): String? {
         val t = text.trim()
         if (t.isEmpty()) return "Message is empty"
+        val party = watchParties.firstOrNull { it.id == partyId }
+            ?: return "Watch Party not found"
+        if (!party.active) return "This Watch Party has ended"
         if (t.length > 500) return "Message must be 500 characters or less"
-        partyMessages = partyMessages + PartyMessage(
-            id = "msg_${System.currentTimeMillis()}",
+        partyMessages = (partyMessages + PartyMessage(
+            id = nextId("msg"),
             partyId = partyId, author = username, text = t,
             createdAt = System.currentTimeMillis()
-        )
+        )).takeLast(500)
         save()
         return null
     }
@@ -470,7 +547,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun addNotification(
         kind: NotificationKind, title: String, body: String, titleId: String? = null
     ) {
-        val id = "n_${kind.name}_${titleId ?: ""}_${System.currentTimeMillis()}"
+        val id = nextId("n_${kind.name}")
         notifications = (listOf(
             AppNotification(id, kind, title, body, titleId, System.currentTimeMillis())
         ) + notifications).take(100)
@@ -485,7 +562,9 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         val existing = notifications.map { it.id }.toSet()
         val generated = mutableListOf<AppNotification>()
         if (notificationsOn) {
-            publishedTitles.filter { it.addedDaysAgo <= 7 }
+            // visibleTitles, not publishedTitles: arrival notifications for
+            // age-blocked titles must not leak onto a child profile.
+            visibleTitles.filter { it.addedDaysAgo <= 7 }
                 .sortedBy { it.addedDaysAgo }
                 .take(8)
                 .forEach { item ->
@@ -546,13 +625,15 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     }
 
     fun dismissNotification(id: String) {
-        dismissedNotificationIds = dismissedNotificationIds + id
+        dismissedNotificationIds = (dismissedNotificationIds + id)
+            .toList().takeLast(500).toSet()
         notifications = notifications.filterNot { it.id == id }
         save()
     }
 
     fun clearNotifications() {
-        dismissedNotificationIds = dismissedNotificationIds + notifications.map { it.id }
+        dismissedNotificationIds = (dismissedNotificationIds + notifications.map { it.id })
+            .toList().takeLast(500).toSet()
         notifications = emptyList()
         save()
     }
@@ -572,11 +653,31 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     private var profileSnapshots: MutableMap<String, JSONObject> = mutableMapOf()
 
     val activeProfile: LocalProfile
-        get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
+        get() = profiles.firstOrNull { it.id == activeProfileId }
+            ?: profiles.firstOrNull()
+            ?: LocalProfile(id = "p_main", name = "Gyan", avatarSeed = 0)
+
+    private var visibleCacheFor: List<TitleItem>? = null
+    private var visibleCacheMaxAge: Int = Int.MIN_VALUE
+    private var visibleCacheRegion: String? = null
+    private var visibleCache: List<TitleItem> = emptyList()
 
     /** Catalog as the active profile may browse it (age cap + territory). */
     val visibleTitles: List<TitleItem>
-        get() = CatalogVisibility.visible(catalogTitles, activeProfile.maxAge, region)
+        get() {
+            val catalog = catalogTitles
+            val maxAge = activeProfile.maxAge
+            val currentRegion = region
+            if (visibleCacheFor !== catalog || visibleCacheMaxAge != maxAge ||
+                visibleCacheRegion != currentRegion
+            ) {
+                visibleCache = CatalogVisibility.visible(catalog, maxAge, currentRegion)
+                visibleCacheFor = catalog
+                visibleCacheMaxAge = maxAge
+                visibleCacheRegion = currentRegion
+            }
+            return visibleCache
+        }
 
     fun ageBlocked(item: TitleItem): Boolean =
         CatalogVisibility.ageBlocked(item, activeProfile.maxAge)
@@ -615,23 +716,29 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     private fun applySnapshot(snapshot: JSONObject?) {
         if (snapshot == null) {
+            // Brand-new profile: empty library AND default settings, so the
+            // previous profile's language/quality/personalization do not leak.
             myList = emptyList(); favorites = emptyList()
             recentSearches = emptyList(); likes = emptyList()
             notInterested = emptyList(); recResetAt = 0L
             progress = emptyMap(); history = emptyList()
+            language = "Hindi"; subtitleLanguage = "English"
+            audioLanguage = "Original"; playbackQuality = "Auto"
+            autoPlayNext = true; personalizedRows = true
             return
         }
-        myList = snapshot.optJSONArray("myList").toStringList()
-        favorites = snapshot.optJSONArray("favorites").toStringList()
+        myList = snapshot.optJSONArray("myList").toStringList().distinct()
+        favorites = snapshot.optJSONArray("favorites").toStringList().distinct()
         recentSearches = snapshot.optJSONArray("recentSearches").toStringList()
-        likes = snapshot.optJSONArray("likes").toStringList()
-        notInterested = snapshot.optJSONArray("notInterested").toStringList()
+            .distinct().take(10)
+        likes = snapshot.optJSONArray("likes").toStringList().distinct()
+        notInterested = snapshot.optJSONArray("notInterested").toStringList().distinct()
         recResetAt = snapshot.optLong("recResetAt", 0L)
         val prog = mutableMapOf<String, WatchProgress>()
         val progArr = snapshot.optJSONArray("progress")
         if (progArr != null) {
             for (i in 0 until progArr.length()) {
-                val o = progArr.getJSONObject(i)
+                val o = progArr.optJSONObject(i) ?: continue
                 val wp = WatchProgress(
                     o.optString("titleId"), o.optInt("episode", 0),
                     o.optLong("positionMs", 0), o.optLong("durationMs", 0),
@@ -645,9 +752,11 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         val histArr = snapshot.optJSONArray("history")
         if (histArr != null) {
             for (i in 0 until histArr.length()) {
-                val o = histArr.getJSONObject(i)
+                val o = histArr.optJSONObject(i) ?: continue
+                val titleId = o.optString("titleId")
+                if (titleId.isBlank()) continue
                 hist += HistoryEntry(
-                    o.optString("titleId"), o.optInt("episode", 0), o.optLong("watchedAt", 0)
+                    titleId, o.optInt("episode", 0), o.optLong("watchedAt", 0)
                 )
             }
         }
@@ -660,16 +769,42 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         personalizedRows = snapshot.optBoolean("personalizedRows", personalizedRows)
     }
 
+    // Parental PIN enforcement lives in the data layer, not only in UI
+    // dialogs: the launch profile picker switched profiles with no PIN
+    // check at all, so a child could pick the adult profile freely.
+    // A successful verifyParentalPin opens a short window in which one
+    // privileged action (switch away from child / profile edit / PIN
+    // change) may proceed; the UI gate dialogs already verify first.
+    private var pinVerifiedUntilMs = 0L
+    private var pinFailedAttempts = 0
+    private var pinLockedUntilMs = 0L
+
+    private fun pinRecentlyVerified(): Boolean =
+        System.currentTimeMillis() < pinVerifiedUntilMs
+
+    private fun consumePinVerification() {
+        pinVerifiedUntilMs = 0L
+    }
+
     fun switchProfile(profileId: String) {
         if (profileId == activeProfileId) return
         if (profiles.none { it.id == profileId }) return
-        profileSnapshots[activeProfileId] = snapshotLibrary()
+        if (hasParentalPin && activeProfile.isChild && !pinRecentlyVerified()) {
+            return // leaving a child profile needs the parental PIN
+        }
+        consumePinVerification()
+        synchronized(saveLock) {
+            profileSnapshots[activeProfileId] = snapshotLibrary()
+        }
         activeProfileId = profileId
-        applySnapshot(profileSnapshots[profileId])
+        applySnapshot(synchronized(saveLock) { profileSnapshots[profileId] })
         save()
     }
 
     fun createProfile(name: String, isChild: Boolean, maxAge: Int): String? {
+        if (hasParentalPin && !pinRecentlyVerified()) {
+            return "Enter the parental PIN to manage profiles"
+        }
         val n = name.trim()
         if (n.isEmpty() || n.length > 30) return "Profile name must be 1-30 characters"
         val limit = EntitlementManager.profilesLimit(this)
@@ -679,38 +814,58 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 "to add more."
         }
         val profile = LocalProfile(
-            id = "p_${System.currentTimeMillis()}",
+            id = nextId("p"),
             name = n,
             avatarSeed = profiles.size % 6,
             isChild = isChild,
-            maxAge = if (isChild) maxAge.coerceIn(0, 18) else maxAge
+            maxAge = if (isChild) maxAge.coerceIn(0, 18) else maxAge.coerceIn(0, 99)
         )
+        consumePinVerification()
         profiles = profiles + profile
         save()
         return null
     }
 
     fun deleteProfile(profileId: String): String? {
+        if (hasParentalPin && !pinRecentlyVerified()) {
+            return "Enter the parental PIN to manage profiles"
+        }
         if (profiles.size <= 1) return "At least one profile is required"
         if (profileId == activeProfileId) {
             return "Switch to another profile before deleting this one"
         }
+        if (profiles.none { it.id == profileId }) return "Profile not found"
+        consumePinVerification()
         profiles = profiles.filterNot { it.id == profileId }
-        profileSnapshots.remove(profileId)
+        synchronized(saveLock) { profileSnapshots.remove(profileId) }
         save()
         return null
     }
 
     fun updateProfile(profile: LocalProfile): String? {
-        if (profile.name.isBlank() || profile.name.length > 30) {
+        if (hasParentalPin && !pinRecentlyVerified()) {
+            return "Enter the parental PIN to manage profiles"
+        }
+        val trimmed = profile.name.trim()
+        if (trimmed.isEmpty() || trimmed.length > 30) {
             return "Profile name must be 1-30 characters"
         }
-        profiles = profiles.map { if (it.id == profile.id) profile else it }
+        if (profiles.none { it.id == profile.id }) return "Profile not found"
+        consumePinVerification()
+        // Clamp the age cap here too: createProfile coerced child caps but
+        // updateProfile accepted maxAge=99 for a child (parental bypass).
+        val sanitized = profile.copy(
+            name = trimmed,
+            maxAge = if (profile.isChild) profile.maxAge.coerceIn(0, 18)
+            else profile.maxAge.coerceIn(0, 99)
+        )
+        profiles = profiles.map { if (it.id == sanitized.id) sanitized else it }
         save()
         return null
     }
 
     fun updateProfilePickerOnLaunch(enabled: Boolean) {
+        if (hasParentalPin && activeProfile.isChild && !pinRecentlyVerified()) return
         profilePickerOnLaunch = enabled
         save()
     }
@@ -726,6 +881,17 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         if (pin.length !in 4..8 || !pin.all { it.isDigit() }) {
             return "PIN must be 4-8 digits"
         }
+        // Changing an existing PIN requires a recent successful verify of
+        // the current PIN (the UI dialog does this); previously the data
+        // layer overwrote the PIN for any caller. A child profile also
+        // cannot set the first PIN and lock the parent out.
+        if (hasParentalPin && !pinRecentlyVerified()) {
+            return "Enter the current PIN first"
+        }
+        if (!hasParentalPin && activeProfile.isChild) {
+            return "Switch to a parent profile to set the parental PIN"
+        }
+        consumePinVerification()
         val salt = PinHasher.newSalt()
         parentalPinSalt = salt
         parentalPinHash = PinHasher.hash(pin, salt)
@@ -737,12 +903,35 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun verifyParentalPin(pin: String): Boolean {
         val salt = parentalPinSalt ?: return false
         val hash = parentalPinHash ?: return false
-        return PinHasher.verify(pin, salt, hash)
+        val now = System.currentTimeMillis()
+        // Brute-force throttle: 5 wrong tries lock verification for 30s.
+        // (In-memory only; a process restart resets it — noted limitation.)
+        if (now < pinLockedUntilMs) return false
+        val ok = PinHasher.verify(pin, salt, hash)
+        if (ok) {
+            pinFailedAttempts = 0
+            pinVerifiedUntilMs = now + 120_000L
+            if (PinHasher.isLegacyHash(hash)) {
+                // Upgrade legacy SHA-256 hash to PBKDF2 transparently.
+                val newSalt = PinHasher.newSalt()
+                parentalPinSalt = newSalt
+                parentalPinHash = PinHasher.hash(pin, newSalt)
+                save()
+            }
+        } else {
+            pinFailedAttempts++
+            if (pinFailedAttempts >= 5) {
+                pinFailedAttempts = 0
+                pinLockedUntilMs = now + 30_000L
+            }
+        }
+        return ok
     }
 
     fun clearParentalPin(currentPin: String): String? {
         if (!hasParentalPin) return null
         if (!verifyParentalPin(currentPin)) return "Current PIN is incorrect"
+        consumePinVerification()
         parentalPinHash = null
         parentalPinSalt = null
         hasParentalPin = false
@@ -853,7 +1042,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun logAudit(action: String, detail: String) {
         auditLog = (listOf(
             AuditEntry(
-                id = "audit_${System.currentTimeMillis()}",
+                id = nextId("audit"),
                 action = action, detail = detail,
                 role = adminRole.label, at = System.currentTimeMillis()
             )
@@ -952,8 +1141,15 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     /** Full local-data backup as JSON (for share-sheet export). */
     fun exportBackupJson(): String {
+        if (!can(Permission.MANAGE_PLATFORM)) return "{}"
+        val json = synchronized(saveLock) { buildStateJson() }
+        // Never export secrets: the encrypted refresh token and the parental
+        // PIN hash/salt stay on this device. (Importing a backup therefore
+        // keeps the current PIN and requires signing in again.)
+        json.optJSONObject("settings")?.remove("refreshTokenEnc")
+        json.remove("parental")
         save()
-        return runCatching { file.readText() }.getOrDefault("{}")
+        return json.toString()
     }
 
     /**
@@ -964,22 +1160,54 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         if (!can(Permission.MANAGE_PLATFORM)) {
             return "No permission for role ${adminRole.label}"
         }
+        if (json.length > 20_000_000) return "Backup is too large"
         val parsed = runCatching { JSONObject(json.trim()) }.getOrNull()
             ?: return "Backup is not valid JSON"
         if (!parsed.has("settings") && !parsed.has("myList")) {
             return "This does not look like an R2 PRO backup"
         }
-        val previous = runCatching { file.readText() }.getOrNull()
-        return try {
-            file.writeText(parsed.toString())
-            load()
+        // Invalidate any queued async save so it cannot overwrite the
+        // imported data, and stop transfers whose records are about to be
+        // replaced.
+        val previous = synchronized(saveLock) {
+            saveGeneration++
+            runCatching { if (file.exists()) file.readText() else null }.getOrNull()
+        }
+        downloadEngine.stopAll()
+        // Reset first so fields absent from the backup do not silently merge
+        // with current state (previously an import was a Frankenstein merge,
+        // and a load failure seeded over the imported file while reporting
+        // success).
+        resetStateToDefaults()
+        val written = synchronized(saveLock) {
+            runCatching { writeFileAtomically(parsed.toString()) }.isSuccess
+        }
+        if (written && load()) {
             logAudit("backup.import", "Local data restored from backup")
             save()
-            null
-        } catch (e: Exception) {
-            if (previous != null) runCatching { file.writeText(previous) }
-            runCatching { load() }
-            "Import failed: ${e.message}. Your previous data was kept."
+            return null
+        }
+        // Roll back to the previous data.
+        resetStateToDefaults()
+        if (previous != null) {
+            synchronized(saveLock) {
+                runCatching { writeFileAtomically(previous) }
+            }
+            load()
+        }
+        return "Import failed. Your previous data was kept."
+    }
+
+    private fun writeFileAtomically(text: String) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(text.toByteArray(Charsets.UTF_8))
+            out.flush()
+            runCatching { out.fd.sync() }
+        }
+        if (!tmp.renameTo(file)) {
+            file.writeText(text)
+            tmp.delete()
         }
     }
 
@@ -1010,17 +1238,86 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         save()
     }
 
-    fun can(permission: Permission): Boolean = adminMode && adminRole.can(permission)
+    fun can(permission: Permission): Boolean =
+        // adminMode persists across profile switches; without the child
+        // check a child profile inherited full admin permissions in the
+        // data layer even though the UI hid the toggles.
+        adminMode && !activeProfile.isChild && adminRole.can(permission)
 
     init {
-        load()
+        if (!load()) {
+            // Corrupt state file: preserve it aside for recovery instead of
+            // silently overwriting it with seed data, and start clean
+            // rather than keeping half-loaded fields.
+            runCatching {
+                if (file.exists()) {
+                    file.renameTo(
+                        File(
+                            file.parentFile,
+                            "r2pro_library.corrupt-${System.currentTimeMillis()}.json"
+                        )
+                    )
+                }
+            }
+            resetStateToDefaults()
+            seedFirstRun()
+        }
         restoreSession()
         refreshNotifications()
+    }
+
+    /** Resets every piece of state to first-run defaults (import/corruption). */
+    private fun resetStateToDefaults() {
+        myList = emptyList(); favorites = emptyList()
+        progress = emptyMap(); history = emptyList(); recentSearches = emptyList()
+        catalogTitles = Catalog.titles; genres = Catalog.genres
+        catalogModified = false
+        transientTitles = emptyMap()
+        signedIn = true; language = "Hindi"; subtitleLanguage = "English"
+        audioLanguage = "Original"; playbackQuality = "Auto"
+        notificationsOn = true; newEpisodeAlerts = true; autoPlayNext = true
+        personalizedRows = true; shareWatchHistory = false
+        authSession = null; accountEmail = null; storedRefreshToken = null
+        cachedEncTokenFor = null; cachedEncToken = ""
+        lastSyncStatus = "Local only — backend NOT CONFIGURED"
+        adminMode = false; adminRole = AdminRole.SUPER_ADMIN
+        reports = emptyList(); playbackErrors = emptyList()
+        homeSectionOrder = HomeSection.values().toList()
+        homeSectionsEnabled = HomeSection.values().toSet()
+        likes = emptyList(); notInterested = emptyList(); recResetAt = 0L
+        suggestionStates = emptyMap()
+        planId = PlanId.FREE; planSource = PlanSource.FREE; planExpiresAt = 0L
+        planPriceOverrides = emptyMap(); planEnabled = emptyMap()
+        promoCodes = emptyList(); promoRedemptions = emptyList()
+        appliedPromo = null; payments = emptyList()
+        username = "gyan"; bio = ""; avatarSeed = 0
+        profileVisibility = "Public"
+        showWatchlistPublic = true; showHistoryPublic = false
+        reviews = emptyList(); collections = emptyList(); friends = emptyList()
+        watchParties = emptyList(); partyMessages = emptyList()
+        notifications = emptyList(); dismissedNotificationIds = emptySet()
+        profiles = listOf(LocalProfile(id = "p_main", name = "Gyan", avatarSeed = 0))
+        activeProfileId = "p_main"; profilePickerOnLaunch = false
+        synchronized(saveLock) { profileSnapshots = mutableMapOf() }
+        parentalPinHash = null; parentalPinSalt = null; hasParentalPin = false
+        pinVerifiedUntilMs = 0L; pinFailedAttempts = 0; pinLockedUntilMs = 0L
+        downloadEngine.stopAll()
+        downloadEngine.restore(emptyList())
+        reducedMotion = false; highContrastText = false; dataSaver = false
+        wifiOnlyDownloads = true; downloadQuality = "Auto"
+        subtitleSize = "Medium"; subtitleBackground = true
+        maintenanceBanner = ""; maintenanceBannerOn = false
+        featuredRotationOn = true; auditLog = emptyList()
+        automationJobs = automationJobs.map {
+            it.copy(lastRunAt = 0L, lastResult = "Never run", runCount = 0)
+        }
+        appLanguage = "en"; region = "IN"
     }
 
     fun isInMyList(id: String): Boolean = id in myList
     fun toggleMyList(id: String) {
         val adding = id !in myList
+        if (adding && findTitle(id)?.let { ageBlocked(it) } == true) return
         myList = if (adding) myList + id else myList - id
         save()
         syncWatchlist(id, adding)
@@ -1028,6 +1325,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     fun isFavorite(id: String): Boolean = id in favorites
     fun toggleFavorite(id: String) {
+        if (id !in favorites && findTitle(id)?.let { ageBlocked(it) } == true) return
         favorites = if (id in favorites) favorites - id else favorites + id
         save()
     }
@@ -1036,6 +1334,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
     fun isLiked(id: String): Boolean = id in likes
     fun toggleLike(id: String) {
+        if (id !in likes && findTitle(id)?.let { ageBlocked(it) } == true) return
         likes = if (id in likes) likes - id else likes + id
         if (id in likes) notInterested = notInterested - id
         save()
@@ -1069,6 +1368,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
      * purchase: no money moves, and the UI labels it as preview everywhere.
      */
     fun setPreviewPlan(plan: PlanId) {
+        if (activeProfile.isChild) return
         if (plan == PlanId.FREE) {
             planId = PlanId.FREE
             planSource = PlanSource.FREE
@@ -1084,6 +1384,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     /** Cancels back to Free. For a future paid plan this must go through the
      *  server (Razorpay subscription cancel); locally it ends the preview. */
     fun cancelPlan() {
+        if (activeProfile.isChild) return
         planId = PlanId.FREE
         planSource = PlanSource.FREE
         planExpiresAt = 0L
@@ -1141,6 +1442,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
      * alone never grants a paid plan. Returns an error or null on success.
      */
     fun redeemPromo(rawCode: String): String? {
+        if (activeProfile.isChild) return "Membership is managed on a parent profile"
         val code = rawCode.trim().uppercase()
         if (code.isEmpty()) return "Enter a promo code"
         val promo = promoCodes.firstOrNull { it.code == code }
@@ -1163,15 +1465,22 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     fun progressFor(id: String): WatchProgress? = progress[id]
 
     fun saveProgress(titleId: String, episodeNumber: Int, positionMs: Long, durationMs: Long) {
-        if (durationMs <= 0) return
-        val entry = WatchProgress(titleId, episodeNumber, positionMs, durationMs, System.currentTimeMillis())
+        if (durationMs <= 0 || titleId.isBlank()) return
+        val entry = WatchProgress(
+            titleId, episodeNumber.coerceAtLeast(0),
+            positionMs.coerceIn(0L, durationMs), durationMs,
+            System.currentTimeMillis()
+        )
         progress = progress + (titleId to entry)
         save()
         syncProgress(entry)
     }
 
     fun recordWatch(titleId: String, episodeNumber: Int) {
-        history = (listOf(HistoryEntry(titleId, episodeNumber, System.currentTimeMillis())) +
+        if (titleId.isBlank()) return
+        history = (listOf(
+            HistoryEntry(titleId, episodeNumber.coerceAtLeast(0), System.currentTimeMillis())
+        ) +
             history.filterNot { it.titleId == titleId }).take(50)
         save()
     }
@@ -1182,7 +1491,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     }
 
     fun addRecentSearch(query: String) {
-        val q = query.trim()
+        val q = query.trim().take(100)
         if (q.isEmpty()) return
         recentSearches = (listOf(q) + recentSearches.filterNot { it.equals(q, ignoreCase = true) }).take(10)
         save()
@@ -1199,13 +1508,13 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     }
 
     fun addReport(item: TitleItem, reason: String) {
-        reports = listOf(
+        reports = (listOf(
             ContentReport(
-                id = "r${System.currentTimeMillis()}",
+                id = nextId("r"),
                 titleId = item.id, titleName = item.title,
-                reason = reason, createdAt = System.currentTimeMillis()
+                reason = reason.take(500), createdAt = System.currentTimeMillis()
             )
-        ) + reports
+        ) + reports).take(200)
         save()
     }
 
@@ -1233,11 +1542,24 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
     /** Returns an error message, or null on success. Stage 7 input validation. */
     fun upsertTitle(item: TitleItem): String? {
         if (!can(Permission.MANAGE_CONTENT)) return "No permission for role ${adminRole.label}"
+        if (!item.id.matches(Regex("[A-Za-z0-9._-]{1,80}"))) {
+            return "Title id must be 1-80 characters of letters, numbers, . _ -"
+        }
         if (item.title.isBlank()) return "Title is required"
         if (item.title.length > 120) return "Title is too long (max 120 characters)"
         if (item.description.length > 2000) return "Description is too long (max 2000 characters)"
         if (item.year !in 1900..2100) return "Year must be between 1900 and 2100"
-        if (item.rating < 0.0 || item.rating > 10.0) return "Rating must be between 0 and 10"
+        // NaN passes both comparisons below and then makes JSONObject.put
+        // throw inside save(), silently breaking ALL persistence.
+        if (!item.rating.isFinite() || item.rating < 0.0 || item.rating > 10.0) {
+            return "Rating must be between 0 and 10"
+        }
+        if (item.addedDaysAgo < 0) return "Added-days cannot be negative"
+        listOf(item.posterUrl, item.backdropUrl, item.trailerUrl).forEach { url ->
+            if (!url.isNullOrBlank() && !url.startsWith("https://")) {
+                return "Artwork/trailer URLs must be https:// (cleartext is blocked)"
+            }
+        }
         if (item.popularity !in 0..100) return "Popularity must be between 0 and 100"
         if (item.runtimeMin != null && item.runtimeMin <= 0) return "Runtime must be positive"
         if (item.seasons < 0) return "Seasons cannot be negative"
@@ -1264,6 +1586,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         logAudit("content.delete", "Deleted title $id")
         myList = myList - id
         favorites = favorites - id
+        likes = likes - id
+        notInterested = notInterested - id
         catalogModified = true
         save()
         return null
@@ -1329,9 +1653,21 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         save()
     }
 
-    fun storageBytes(): Long =
-        runCatching { appContext.filesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-            .getOrDefault(0L)
+    @Volatile private var storageCacheAt = 0L
+    @Volatile private var storageCacheBytes = 0L
+
+    fun storageBytes(): Long {
+        // Called from Admin composition (twice per recomposition); walking
+        // the whole files dir incl. downloads on main caused jank.
+        val now = System.currentTimeMillis()
+        if (now - storageCacheAt < 5_000) return storageCacheBytes
+        val bytes = runCatching {
+            appContext.filesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+        storageCacheAt = now
+        storageCacheBytes = bytes
+        return bytes
+    }
 
     private fun restoreSession() {
         val token = storedRefreshToken ?: return
@@ -1339,6 +1675,9 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         scope.launch {
             runCatching { SupabaseClient.refresh(token) }
                 .onSuccess { session ->
+                    // Signed out (or signed in as someone else) while the
+                    // refresh was in flight: do not resurrect the session.
+                    if (storedRefreshToken != token) return@onSuccess
                     authSession = session
                     accountEmail = session.email.ifBlank { accountEmail }
                     storedRefreshToken = session.refreshToken
@@ -1454,30 +1793,38 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         }
     }
 
-    private fun load() {
+    /**
+     * Loads persisted state. Returns false only when the file exists but
+     * cannot be parsed at all; individual malformed entries are skipped
+     * instead of aborting the whole load (previously one bad entry threw,
+     * state was half-loaded, and seeding then overwrote the file).
+     */
+    private fun load(): Boolean {
         try {
             if (!file.exists()) {
                 seedFirstRun()
-                return
+                return true
             }
+            if (file.length() > 20_000_000L) return false
             val root = JSONObject(file.readText())
-            myList = root.optJSONArray("myList").toStringList()
-            favorites = root.optJSONArray("favorites").toStringList()
+            myList = root.optJSONArray("myList").toStringList().distinct()
+            favorites = root.optJSONArray("favorites").toStringList().distinct()
             recentSearches = root.optJSONArray("recentSearches").toStringList()
+                .distinct().take(10)
 
             val prog = mutableMapOf<String, WatchProgress>()
             val progArr = root.optJSONArray("progress")
             if (progArr != null) {
                 for (i in 0 until progArr.length()) {
-                    val o = progArr.getJSONObject(i)
+                    val o = progArr.optJSONObject(i) ?: continue
                     val wp = WatchProgress(
-                        titleId = o.getString("titleId"),
+                        titleId = o.optString("titleId"),
                         episodeNumber = o.optInt("episode", 0),
                         positionMs = o.optLong("positionMs", 0),
                         durationMs = o.optLong("durationMs", 0),
                         updatedAt = o.optLong("updatedAt", 0)
                     )
-                    prog[wp.titleId] = wp
+                    if (wp.titleId.isNotBlank()) prog[wp.titleId] = wp
                 }
             }
             progress = prog
@@ -1486,25 +1833,34 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             val histArr = root.optJSONArray("history")
             if (histArr != null) {
                 for (i in 0 until histArr.length()) {
-                    val o = histArr.getJSONObject(i)
-                    hist += HistoryEntry(o.getString("titleId"), o.optInt("episode", 0), o.optLong("watchedAt", 0))
+                    val o = histArr.optJSONObject(i) ?: continue
+                    val titleId = o.optString("titleId")
+                    if (titleId.isBlank()) continue
+                    hist += HistoryEntry(titleId, o.optInt("episode", 0), o.optLong("watchedAt", 0))
                 }
             }
             history = hist
 
             val adminCatalog = root.optJSONArray("adminCatalog")
             if (adminCatalog != null && adminCatalog.length() > 0) {
-                catalogTitles = (0 until adminCatalog.length())
-                    .mapNotNull { titleFromJson(adminCatalog.getJSONObject(it)) }
-                catalogModified = true
+                val parsedCatalog = (0 until adminCatalog.length())
+                    .mapNotNull { i ->
+                        adminCatalog.optJSONObject(i)?.let { titleFromJson(it) }
+                    }
+                    .distinctBy { it.id }
+                // Never end up with an empty catalog from corrupt data.
+                if (parsedCatalog.isNotEmpty()) {
+                    catalogTitles = parsedCatalog
+                    catalogModified = true
+                }
             }
             val savedGenres = root.optJSONArray("genres").toStringList()
             if (savedGenres.isNotEmpty()) genres = savedGenres
 
             val repArr = root.optJSONArray("reports")
             if (repArr != null) {
-                reports = (0 until repArr.length()).map { i ->
-                    val o = repArr.getJSONObject(i)
+                reports = (0 until repArr.length()).mapNotNull { i ->
+                    val o = repArr.optJSONObject(i) ?: return@mapNotNull null
                     ContentReport(
                         o.optString("id"), o.optString("titleId"), o.optString("titleName"),
                         o.optString("reason"), o.optLong("createdAt"), o.optBoolean("resolved")
@@ -1513,8 +1869,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val errArr = root.optJSONArray("playbackErrors")
             if (errArr != null) {
-                playbackErrors = (0 until errArr.length()).map { i ->
-                    val o = errArr.getJSONObject(i)
+                playbackErrors = (0 until errArr.length()).mapNotNull { i ->
+                    val o = errArr.optJSONObject(i) ?: return@mapNotNull null
                     PlaybackErrorEntry(
                         o.optString("titleId"), o.optString("titleName"), o.optInt("episode"),
                         o.optString("message"), o.optInt("errorCode"), o.optLong("at")
@@ -1556,8 +1912,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
 
             // Stage 10 personalization signals
-            likes = root.optJSONArray("likes").toStringList()
-            notInterested = root.optJSONArray("notInterested").toStringList()
+            likes = root.optJSONArray("likes").toStringList().distinct()
+            notInterested = root.optJSONArray("notInterested").toStringList().distinct()
             recResetAt = root.optLong("recResetAt", 0L)
             val sugObj = root.optJSONObject("suggestionStates")
             if (sugObj != null) {
@@ -1590,8 +1946,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 }
                 val promoArr = m.optJSONArray("promoCodes")
                 if (promoArr != null) {
-                    promoCodes = (0 until promoArr.length()).map { i ->
-                        val o = promoArr.getJSONObject(i)
+                    promoCodes = (0 until promoArr.length()).mapNotNull { i ->
+                        val o = promoArr.optJSONObject(i) ?: return@mapNotNull null
                         PromoCode(
                             code = o.optString("code"),
                             percentOff = o.optInt("percentOff"),
@@ -1606,8 +1962,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 }
                 val redArr = m.optJSONArray("promoRedemptions")
                 if (redArr != null) {
-                    promoRedemptions = (0 until redArr.length()).map { i ->
-                        val o = redArr.getJSONObject(i)
+                    promoRedemptions = (0 until redArr.length()).mapNotNull { i ->
+                        val o = redArr.optJSONObject(i) ?: return@mapNotNull null
                         PromoRedemption(
                             code = o.optString("code"),
                             planId = runCatching {
@@ -1631,8 +1987,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 }
                 val payArr = m.optJSONArray("payments")
                 if (payArr != null) {
-                    payments = (0 until payArr.length()).map { i ->
-                        val o = payArr.getJSONObject(i)
+                    payments = (0 until payArr.length()).mapNotNull { i ->
+                        val o = payArr.optJSONObject(i) ?: return@mapNotNull null
                         PaymentRecord(
                             id = o.optString("id"),
                             planId = runCatching {
@@ -1659,8 +2015,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val revArr = root.optJSONArray("reviews")
             if (revArr != null) {
-                reviews = (0 until revArr.length()).map { i ->
-                    val o = revArr.getJSONObject(i)
+                reviews = (0 until revArr.length()).mapNotNull { i ->
+                    val o = revArr.optJSONObject(i) ?: return@mapNotNull null
                     Review(
                         o.optString("id"), o.optString("titleId"), o.optString("author"),
                         o.optInt("stars"), o.optString("text"), o.optLong("createdAt"),
@@ -1670,8 +2026,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val colArr = root.optJSONArray("collections")
             if (colArr != null) {
-                collections = (0 until colArr.length()).map { i ->
-                    val o = colArr.getJSONObject(i)
+                collections = (0 until colArr.length()).mapNotNull { i ->
+                    val o = colArr.optJSONObject(i) ?: return@mapNotNull null
                     TitleCollection(
                         id = o.optString("id"),
                         name = o.optString("name"),
@@ -1683,8 +2039,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val friendArr = root.optJSONArray("friends")
             if (friendArr != null) {
-                friends = (0 until friendArr.length()).map { i ->
-                    val o = friendArr.getJSONObject(i)
+                friends = (0 until friendArr.length()).mapNotNull { i ->
+                    val o = friendArr.optJSONObject(i) ?: return@mapNotNull null
                     FriendEntry(
                         o.optString("username"),
                         runCatching {
@@ -1696,8 +2052,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val partyArr = root.optJSONArray("watchParties")
             if (partyArr != null) {
-                watchParties = (0 until partyArr.length()).map { i ->
-                    val o = partyArr.getJSONObject(i)
+                watchParties = (0 until partyArr.length()).mapNotNull { i ->
+                    val o = partyArr.optJSONObject(i) ?: return@mapNotNull null
                     WatchParty(
                         o.optString("id"), o.optString("inviteCode"),
                         o.optString("titleId"), o.optString("titleName"),
@@ -1708,8 +2064,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val msgArr = root.optJSONArray("partyMessages")
             if (msgArr != null) {
-                partyMessages = (0 until msgArr.length()).map { i ->
-                    val o = msgArr.getJSONObject(i)
+                partyMessages = (0 until msgArr.length()).mapNotNull { i ->
+                    val o = msgArr.optJSONObject(i) ?: return@mapNotNull null
                     PartyMessage(
                         o.optString("id"), o.optString("partyId"),
                         o.optString("author"), o.optString("text"), o.optLong("createdAt")
@@ -1718,8 +2074,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val notifArr = root.optJSONArray("notifications")
             if (notifArr != null) {
-                notifications = (0 until notifArr.length()).map { i ->
-                    val o = notifArr.getJSONObject(i)
+                notifications = (0 until notifArr.length()).mapNotNull { i ->
+                    val o = notifArr.optJSONObject(i) ?: return@mapNotNull null
                     AppNotification(
                         id = o.optString("id"),
                         kind = runCatching {
@@ -1738,17 +2094,24 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
 
             val profArr = root.optJSONArray("profiles")
             if (profArr != null && profArr.length() > 0) {
-                profiles = (0 until profArr.length()).map { i ->
-                    val o = profArr.getJSONObject(i)
+                val parsedProfiles = (0 until profArr.length()).mapNotNull { i ->
+                    val o = profArr.optJSONObject(i) ?: return@mapNotNull null
+                    if (o.optString("id").isBlank()) return@mapNotNull null
+                    val isChild = o.optBoolean("isChild")
                     LocalProfile(
                         id = o.optString("id"),
-                        name = o.optString("name", "Profile"),
+                        name = o.optString("name").ifBlank { "Profile" }.take(30),
                         avatarSeed = o.optInt("avatarSeed", 0),
-                        isChild = o.optBoolean("isChild"),
-                        maxAge = o.optInt("maxAge", 99),
+                        isChild = isChild,
+                        // Imported/corrupt child profile must not arrive
+                        // with an unrestricted age cap.
+                        maxAge = if (isChild) o.optInt("maxAge", 13).coerceIn(0, 18)
+                        else o.optInt("maxAge", 99).coerceIn(0, 99),
                         createdAt = o.optLong("createdAt")
                     )
-                }
+                }.distinctBy { it.id }
+                // An empty/invalid profile list would crash activeProfile.
+                if (parsedProfiles.isNotEmpty()) profiles = parsedProfiles
             }
             activeProfileId = root.optString("activeProfileId", activeProfileId)
             if (profiles.none { it.id == activeProfileId }) {
@@ -1765,14 +2128,25 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
             }
             val parental = root.optJSONObject("parental")
             if (parental != null) {
-                parentalPinHash = parental.optString("pinHash").takeIf { it.isNotBlank() }
-                parentalPinSalt = parental.optString("pinSalt").takeIf { it.isNotBlank() }
-                hasParentalPin = parentalPinHash != null
+                val hash = parental.optString("pinHash").takeIf { it.isNotBlank() }
+                val salt = parental.optString("pinSalt").takeIf { it.isNotBlank() }
+                // Both or neither: hash-without-salt could never verify and
+                // permanently locked profile management.
+                if (hash != null && salt != null) {
+                    parentalPinHash = hash
+                    parentalPinSalt = salt
+                    hasParentalPin = true
+                } else {
+                    parentalPinHash = null
+                    parentalPinSalt = null
+                    hasParentalPin = false
+                }
             }
             val dlArr = root.optJSONArray("downloads")
             if (dlArr != null) {
-                downloadEngine.restore((0 until dlArr.length()).map { i ->
-                    val o = dlArr.getJSONObject(i)
+                if (!downloadEngine.hasActiveJobs()) {
+                    downloadEngine.restore((0 until dlArr.length()).mapNotNull { i ->
+                        val o = dlArr.optJSONObject(i) ?: return@mapNotNull null
                     DownloadRecord(
                         id = o.optString("id"),
                         titleId = o.optString("titleId"),
@@ -1789,8 +2163,9 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                         fileName = o.optString("fileName"),
                         createdAt = o.optLong("createdAt"),
                         error = o.optString("error").takeIf { it.isNotBlank() }
-                    )
-                })
+                        )
+                    })
+                }
             }
             val ux = root.optJSONObject("ux")
             if (ux != null) {
@@ -1811,8 +2186,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 featuredRotationOn = platform.optBoolean("featuredRotationOn", true)
                 val auditArr = platform.optJSONArray("auditLog")
                 if (auditArr != null) {
-                    auditLog = (0 until auditArr.length()).map { i ->
-                        val o = auditArr.getJSONObject(i)
+                    auditLog = (0 until auditArr.length()).mapNotNull { i ->
+                        val o = auditArr.optJSONObject(i) ?: return@mapNotNull null
                         AuditEntry(
                             o.optString("id"), o.optString("action"),
                             o.optString("detail"), o.optString("role"), o.optLong("at")
@@ -1821,8 +2196,8 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 }
                 val jobArr = platform.optJSONArray("automationJobs")
                 if (jobArr != null) {
-                    val saved = (0 until jobArr.length()).map { i ->
-                        val o = jobArr.getJSONObject(i)
+                    val saved = (0 until jobArr.length()).mapNotNull { i ->
+                        val o = jobArr.optJSONObject(i) ?: return@mapNotNull null
                         o.optString("id") to Triple(
                             o.optLong("lastRunAt"), o.optString("lastResult", "Never run"),
                             o.optInt("runCount")
@@ -1836,11 +2211,26 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                     }
                 }
             }
+            // Duplicate ids from corrupt/imported data crash LazyColumn
+            // keyed lists; dedupe every id-keyed collection once here.
+            reviews = reviews.distinctBy { it.id }
+            collections = collections.distinctBy { it.id }
+            friends = friends.distinctBy { it.username }
+            watchParties = watchParties.distinctBy { it.id }
+            partyMessages = partyMessages.distinctBy { it.id }.takeLast(500)
+            notifications = notifications.distinctBy { it.id }.take(100)
+            reports = reports.distinctBy { it.id }.take(200)
+            promoCodes = promoCodes.distinctBy { it.code }
+            homeSectionOrder = homeSectionOrder.distinct()
+            genres = genres.distinct()
+            dismissedNotificationIds =
+                dismissedNotificationIds.toList().takeLast(500).toSet()
             if (!SupabaseClient.configured) {
                 lastSyncStatus = "Local only — backend NOT CONFIGURED"
             }
+            return true
         } catch (e: Exception) {
-            seedFirstRun()
+            return false
         }
     }
 
@@ -1862,8 +2252,72 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
         save()
     }
 
+    /**
+     * Schedules a coalesced async save. Rapid successive changes (toggles,
+     * progress, download transitions) collapse into one IO write ~250ms
+     * later instead of a full serialize+write on the main thread per tap.
+     */
     private fun save() {
-        try {
+        val generation: Long
+        synchronized(saveLock) {
+            if (savePending) {
+                saveDirtyAgain = true
+                return
+            }
+            savePending = true
+            generation = saveGeneration
+        }
+        scope.launch {
+            delay(250)
+            while (true) {
+                synchronized(saveLock) { saveDirtyAgain = false }
+                try {
+                    synchronized(saveLock) {
+                        // An import may have replaced state meanwhile.
+                        if (generation == saveGeneration) {
+                            writeFileAtomically(buildStateJson().toString())
+                        }
+                    }
+                } catch (e: Exception) {
+                    // Best-effort persistence; never crash on a save failure.
+                }
+                // 0 = done, 1 = write again, 2 = generation changed by an
+                // import while dirty: reschedule under the new generation
+                // so imported state is not left unsaved.
+                val action = synchronized(saveLock) {
+                    when {
+                        saveDirtyAgain && generation == saveGeneration -> 1
+                        saveDirtyAgain -> {
+                            savePending = false
+                            saveDirtyAgain = false
+                            2
+                        }
+                        else -> {
+                            savePending = false
+                            0
+                        }
+                    }
+                }
+                if (action == 0) break
+                if (action == 2) {
+                    save()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun encryptedRefreshToken(): String {
+        val token = storedRefreshToken ?: return ""
+        if (cachedEncTokenFor == token) return cachedEncToken
+        val encrypted = SecureStore.encrypt(token) ?: return ""
+        cachedEncTokenFor = token
+        cachedEncToken = encrypted
+        return encrypted
+    }
+
+    /** Serializes full state. Callers must hold [saveLock]. */
+    private fun buildStateJson(): JSONObject {
             val root = JSONObject()
             root.put("myList", JSONArray(myList))
             root.put("favorites", JSONArray(favorites))
@@ -1925,7 +2379,7 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                 put("adminMode", adminMode)
                 put("adminRole", adminRole.name)
                 put("accountEmail", accountEmail ?: "")
-                put("refreshTokenEnc", storedRefreshToken?.let { SecureStore.encrypt(it) } ?: "")
+                put("refreshTokenEnc", encryptedRefreshToken())
                 put("homeSectionOrder", JSONArray(homeSectionOrder.map { it.name }))
                 put("homeSectionsEnabled", JSONArray(homeSectionsEnabled.map { it.name }))
             })
@@ -2114,15 +2568,13 @@ class AppState(private val appContext: Context) : UserLibraryRepository {
                     }
                 })
             })
-            file.writeText(root.toString())
-        } catch (e: Exception) {
-            // Best-effort persistence; never crash the UI on a save failure.
-        }
+            return root
     }
 
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()
-        return (0 until length()).map { getString(it) }
+        // optString: a non-string element previously threw and aborted load.
+        return (0 until length()).map { optString(it) }.filter { it.isNotBlank() }
     }
 }
 
@@ -2133,7 +2585,7 @@ internal fun titleToJson(item: TitleItem): JSONObject = JSONObject().apply {
     put("description", item.description)
     put("year", item.year)
     put("genres", JSONArray(item.genres))
-    put("rating", item.rating)
+    put("rating", item.rating.takeIf { it.isFinite() } ?: 0.0)
     put("runtimeMin", item.runtimeMin ?: JSONObject.NULL)
     put("seasons", item.seasons)
     put("episodes", JSONArray().apply {
@@ -2176,8 +2628,8 @@ internal fun titleFromJson(o: JSONObject): TitleItem? = runCatching {
     }
     val epsArr = o.optJSONArray("episodes")
     val episodes = if (epsArr != null) {
-        (0 until epsArr.length()).map { i ->
-            val e = epsArr.getJSONObject(i)
+        (0 until epsArr.length()).mapNotNull { i ->
+            val e = epsArr.optJSONObject(i) ?: return@mapNotNull null
             fun eStrings(name: String): List<String> {
                 val arr = e.optJSONArray(name) ?: return emptyList()
                 return (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
@@ -2200,16 +2652,17 @@ internal fun titleFromJson(o: JSONObject): TitleItem? = runCatching {
         title = o.optString("title"),
         description = o.optString("description"),
         year = o.optInt("year"),
-        genres = strings("genres"),
-        rating = o.optDouble("rating"),
+        genres = strings("genres").distinct(),
+        rating = (o.optDouble("rating").takeIf { it.isFinite() } ?: 0.0)
+            .coerceIn(0.0, 10.0),
         runtimeMin = if (o.isNull("runtimeMin")) null else o.optInt("runtimeMin").takeIf { it > 0 },
-        seasons = o.optInt("seasons"),
+        seasons = o.optInt("seasons").coerceAtLeast(0),
         episodes = episodes,
         language = o.optString("language", "English"),
         ageRating = o.optString("ageRating", "13+"),
         cast = strings("cast"),
-        popularity = o.optInt("popularity"),
-        addedDaysAgo = o.optInt("addedDaysAgo"),
+        popularity = o.optInt("popularity").coerceIn(0, 100),
+        addedDaysAgo = o.optInt("addedDaysAgo").coerceAtLeast(0),
         dubbed = o.optBoolean("dubbed"),
         subbed = o.optBoolean("subbed"),
         availability = runCatching {
@@ -2226,5 +2679,5 @@ internal fun titleFromJson(o: JSONObject): TitleItem? = runCatching {
         regions = strings("regions").ifEmpty { listOf("GLOBAL") },
         trailerUrl = if (o.isNull("trailerUrl")) null
             else o.optString("trailerUrl").takeIf { it.isNotBlank() }
-    )
+    ).takeIf { it.id.isNotBlank() }
 }.getOrNull()

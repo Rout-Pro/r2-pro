@@ -122,7 +122,7 @@ import com.gyan.r2pro.data.TmdbClient
 import com.gyan.r2pro.data.PlaybackProviders
 import com.gyan.r2pro.data.TitleItem
 import java.util.Locale
-import java.util.function.Consumer
+import androidx.core.util.Consumer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -1113,9 +1113,7 @@ fun PlayerScreen(
                 inPip = info.isInPictureInPictureMode
                 if (inPip) controlsVisible = false
             }
-            componentActivity.addOnPictureInPictureModeChangedListener(
-                ContextCompat.getMainExecutor(context), listener
-            )
+            componentActivity.addOnPictureInPictureModeChangedListener(listener)
             onDispose {
                 componentActivity.removeOnPictureInPictureModeChangedListener(listener)
             }

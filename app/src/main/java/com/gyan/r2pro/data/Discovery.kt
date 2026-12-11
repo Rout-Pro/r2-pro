@@ -59,6 +59,20 @@ data class ParsedQuery(
 
 object QueryParser {
 
+    // Hoisted: parse() is called from composition on every keystroke, and
+    // compiling Regexes / building token sets per call caused jank.
+    private val nonTokenChars = Regex("[^a-z0-9\\- ]")
+    private val whitespace = Regex("\\s+")
+    private val underHoursRegex =
+        Regex("(under|less than|below)\\s+(\\d+)\\s*(hours|hour|hrs|hr|h)\\b")
+    private val underMinutesRegex =
+        Regex("(under|less than|below)\\s+(\\d+)\\s*(minutes|minute|mins|min)\\b")
+    private val seriesWords = setOf("series", "show", "shows", "webseries")
+    private val movieWords = setOf("movie", "movies", "film", "films")
+    private val dubbedWords = setOf("dubbed", "dub")
+    private val subbedWords = setOf("subbed", "subtitled", "subtitles", "subs")
+    private val recentWords = setOf("new", "latest", "recent", "recently")
+
     private val moodGenres = mapOf(
         "sad" to listOf("Drama", "Romance"),
         "emotional" to listOf("Drama"),
@@ -91,8 +105,9 @@ object QueryParser {
     )
 
     fun parse(raw: String, knownGenres: List<String>): ParsedQuery {
-        val text = " " + raw.lowercase().replace(Regex("[^a-z0-9\\- ]"), " ") + " "
-        val tokens = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        // Cap pasted input so a huge string cannot stall the main thread.
+        val text = " " + raw.take(200).lowercase().replace(nonTokenChars, " ") + " "
+        val tokens = text.split(whitespace).filter { it.isNotBlank() }
         val consumed = mutableSetOf<String>()
         val filters = mutableListOf<InterpretedFilter>()
 
@@ -111,13 +126,13 @@ object QueryParser {
         // Type
         when {
             "anime" in tokens -> { type = ContentType.ANIME; consumed += "anime" }
-            tokens.any { it in setOf("series", "show", "shows", "webseries") } -> {
+            tokens.any { it in seriesWords } -> {
                 type = ContentType.SERIES
-                consumed += tokens.filter { it in setOf("series", "show", "shows", "webseries") }
+                consumed += tokens.filter { it in seriesWords }
             }
-            tokens.any { it in setOf("movie", "movies", "film", "films") } -> {
+            tokens.any { it in movieWords } -> {
                 type = ContentType.MOVIE
-                consumed += tokens.filter { it in setOf("movie", "movies", "film", "films") }
+                consumed += tokens.filter { it in movieWords }
             }
         }
         type?.let { filters += InterpretedFilter("type", it.label) }
@@ -153,14 +168,14 @@ object QueryParser {
                 consumed += lang.lowercase()
             }
         }
-        if (tokens.any { it in setOf("dubbed", "dub") }) {
+        if (tokens.any { it in dubbedWords }) {
             dubbed = true
-            consumed += tokens.filter { it in setOf("dubbed", "dub") }
+            consumed += tokens.filter { it in dubbedWords }
             filters += InterpretedFilter("dubbed", "Dubbed")
         }
-        if (tokens.any { it in setOf("subbed", "subtitled", "subtitles", "subs") }) {
+        if (tokens.any { it in subbedWords }) {
             subbed = true
-            consumed += tokens.filter { it in setOf("subbed", "subtitled", "subtitles", "subs") }
+            consumed += tokens.filter { it in subbedWords }
             filters += InterpretedFilter("subbed", "Subbed")
         }
         language?.let { filters += InterpretedFilter("language", "$it language") }
@@ -186,18 +201,19 @@ object QueryParser {
         }
 
         // Runtime intent: "under 2 hours", "less than 90 minutes", "short"
-        val underHours = Regex("(under|less than|below)\\s+(\\d+)\\s*(hours|hour|hrs|hr|h)\\b")
-            .find(text)
-        val underMinutes = Regex("(under|less than|below)\\s+(\\d+)\\s*(minutes|minute|mins|min)\\b")
-            .find(text)
+        val underHours = underHoursRegex.find(text)
+        val underMinutes = underMinutesRegex.find(text)
         when {
             underHours != null -> {
-                maxRuntime = underHours.groupValues[2].toInt() * 60
-                consumed += underHours.value.split(Regex("\\s+"))
+                // toInt() here crashed on "under 999999999 hours".
+                maxRuntime = underHours.groupValues[2].toLongOrNull()
+                    ?.times(60)?.coerceIn(1, 100_000)?.toInt()
+                consumed += underHours.value.split(whitespace)
             }
             underMinutes != null -> {
-                maxRuntime = underMinutes.groupValues[2].toInt()
-                consumed += underMinutes.value.split(Regex("\\s+"))
+                maxRuntime = underMinutes.groupValues[2].toLongOrNull()
+                    ?.coerceIn(1, 100_000)?.toInt()
+                consumed += underMinutes.value.split(whitespace)
             }
             "short" in tokens -> {
                 maxRuntime = 105
@@ -207,10 +223,10 @@ object QueryParser {
         maxRuntime?.let { filters += InterpretedFilter("runtime", "Under ${it} min") }
 
         // Recency intent
-        if (tokens.any { it in setOf("new", "latest", "recent", "recently") }) {
+        if (tokens.any { it in recentWords }) {
             recentOnly = true
             minYear = 2025
-            consumed += tokens.filter { it in setOf("new", "latest", "recent", "recently") }
+            consumed += tokens.filter { it in recentWords }
             filters += InterpretedFilter("recent", "Recently added")
         }
 
@@ -252,7 +268,10 @@ object FuzzyMatch {
     fun matches(token: String, word: String): Boolean {
         val t = token.lowercase()
         val w = word.lowercase()
-        if (w.contains(t) || t.contains(w)) return true
+        if (t == w) return true
+        // Substring matching needs a minimum length both ways, otherwise a
+        // 1-2 letter word ("of", "a") matches almost any token containing it.
+        if (t.length >= 3 && w.length >= 3 && (w.contains(t) || t.contains(w))) return true
         val allowed = when {
             t.length >= 7 -> 2
             t.length >= 4 -> 1
@@ -261,19 +280,27 @@ object FuzzyMatch {
         return allowed > 0 && editDistance(t, w) <= allowed
     }
 
-    fun tokenMatchesTitle(token: String, item: TitleItem): Boolean {
-        val words = (item.title.split(Regex("[^A-Za-z0-9]+")) +
+    private val wordSplit = Regex("[^A-Za-z0-9]+")
+
+    /** Searchable words for a title; computed once per search, not per token. */
+    fun wordsOf(item: TitleItem): List<String> =
+        (item.title.split(wordSplit) +
             item.genres + item.cast.flatMap { it.split(" ") } +
             listOf(item.type.label, item.language))
             .filter { it.isNotBlank() }
-        return words.any { matches(token, it) }
-    }
+
+    fun tokenMatchesTitle(token: String, item: TitleItem): Boolean =
+        wordsOf(item).any { matches(token, it) }
 }
 
 /** Smart search: parsed filters first, typo-tolerant free text second. */
 object SmartSearch {
 
     fun search(titles: List<TitleItem>, parsed: ParsedQuery): List<TitleItem> {
+        // Words were re-split for every (title x free-text token) pair.
+        val wordsById: Map<String, List<String>> =
+            if (parsed.freeText.isEmpty()) emptyMap()
+            else titles.associate { it.id to FuzzyMatch.wordsOf(it) }
         val filtered = titles.filter { item ->
             (parsed.type == null || item.type == parsed.type) &&
                 (parsed.genres.isEmpty() || item.genres.any { it in parsed.genres }) &&
@@ -288,7 +315,9 @@ object SmartSearch {
                 item.rating >= parsed.minRating &&
                 (parsed.maxRuntimeMin == null || runtimeOf(item) <= parsed.maxRuntimeMin) &&
                 (!parsed.recentOnly || item.addedDaysAgo <= 30) &&
-                parsed.freeText.all { token -> FuzzyMatch.tokenMatchesTitle(token, item) }
+                parsed.freeText.all { token ->
+                    wordsById[item.id]?.any { FuzzyMatch.matches(token, it) } == true
+                }
         }
         return if (parsed.sortByRating) {
             filtered.sortedWith(compareByDescending<TitleItem> { it.rating }
@@ -301,16 +330,26 @@ object SmartSearch {
     private fun runtimeOf(item: TitleItem): Int =
         item.runtimeMin ?: item.episodes.firstOrNull()?.durationMin ?: Int.MAX_VALUE
 
+    // Single-entry pool cache keyed by list identity: suggestions() runs in
+    // composition per keystroke and rebuilding the pool each time is waste.
+    private var cachedPoolTitles: List<TitleItem>? = null
+    private var cachedPool: List<String> = emptyList()
+
     /** Live suggestions while typing: titles, genres and cast, typo-aware. */
     fun suggestions(titles: List<TitleItem>, query: String, limit: Int = 6): List<String> {
+        if (limit <= 0) return emptyList()
         val q = query.trim().lowercase()
         if (q.length < 2) return emptyList()
         val lastToken = q.split(Regex("\\s+")).last()
-        val pool = (titles.map { it.title } +
-            titles.flatMap { it.genres } +
-            titles.flatMap { it.cast } +
-            listOf("top rated", "hindi dubbed", "under 2 hours", "new anime"))
-            .distinct()
+        val pool = synchronized(this) {
+            if (cachedPoolTitles === titles) cachedPool
+            else (titles.map { it.title } +
+                titles.flatMap { it.genres } +
+                titles.flatMap { it.cast } +
+                listOf("top rated", "hindi dubbed", "under 2 hours", "new anime"))
+                .distinct()
+                .also { cachedPoolTitles = titles; cachedPool = it }
+        }
         return pool.filter { candidate ->
             candidate.lowercase().contains(q) ||
                 candidate.split(" ").any { FuzzyMatch.matches(lastToken, it) }
@@ -346,6 +385,7 @@ object RecommendationEngine {
      * off this degrades to plain popularity order.
      */
     fun recommended(input: RecommendationInput, limit: Int = 10): List<TitleItem> {
+        if (limit <= 0) return emptyList()
         val excluded = input.notInterested.toSet()
         if (!input.personalizedRows) {
             return input.titles.filter { it.id !in excluded }
@@ -388,30 +428,80 @@ object RecommendationEngine {
             .map { it.first }
     }
 
-    fun recommended(state: AppState, limit: Int = 10): List<TitleItem> = recommended(
-        RecommendationInput(
-            titles = state.visibleTitles,
-            catalog = state.catalogTitles + state.transientTitles.values,
-            favorites = state.favorites,
-            likes = state.likes,
-            myList = state.myList,
-            history = state.history,
-            notInterested = state.notInterested,
-            personalizedRows = state.personalizedRows,
-            language = state.language,
-            recResetAt = state.recResetAt,
-            now = System.currentTimeMillis()
-        ),
-        limit
+    // Single-entry cache for the Home row: recommended(state) is called in
+    // composition, and scoring rebuilt the catalog list + affinity maps on
+    // every recomposition. All inputs are immutable lists replaced (never
+    // mutated) on change, so identity checks are a sound cache key. The
+    // 60s bucket bounds history-decay staleness.
+    private class RecCache(
+        val titles: List<TitleItem>, val catalog: List<TitleItem>,
+        val transient: Map<String, TitleItem>,
+        val favorites: List<String>, val likes: List<String>,
+        val myList: List<String>, val history: List<HistoryEntry>,
+        val notInterested: List<String>, val personalized: Boolean,
+        val language: String, val recResetAt: Long, val limit: Int,
+        val minuteBucket: Long, val result: List<TitleItem>
     )
+    private var recCache: RecCache? = null
+
+    fun recommended(state: AppState, limit: Int = 10): List<TitleItem> {
+        if (limit <= 0) return emptyList()
+        val titles = state.visibleTitles
+        val catalog = state.catalogTitles
+        val transient = state.transientTitles
+        val minuteBucket = System.currentTimeMillis() / 60_000L
+        synchronized(this) {
+            recCache?.let { c ->
+                if (c.titles === titles && c.catalog === catalog &&
+                    c.transient === transient &&
+                    c.favorites === state.favorites && c.likes === state.likes &&
+                    c.myList === state.myList && c.history === state.history &&
+                    c.notInterested === state.notInterested &&
+                    c.personalized == state.personalizedRows &&
+                    c.language == state.language &&
+                    c.recResetAt == state.recResetAt && c.limit == limit &&
+                    c.minuteBucket == minuteBucket
+                ) return c.result
+            }
+        }
+        val result = recommended(
+            RecommendationInput(
+                titles = titles,
+                catalog = catalog + transient.values,
+                favorites = state.favorites,
+                likes = state.likes,
+                myList = state.myList,
+                history = state.history,
+                notInterested = state.notInterested,
+                personalizedRows = state.personalizedRows,
+                language = state.language,
+                recResetAt = state.recResetAt,
+                now = System.currentTimeMillis()
+            ),
+            limit
+        )
+        synchronized(this) {
+            recCache = RecCache(
+                titles, catalog, transient, state.favorites, state.likes,
+                state.myList, state.history, state.notInterested,
+                state.personalizedRows, state.language, state.recResetAt,
+                limit, minuteBucket, result
+            )
+        }
+        return result
+    }
 
     /** Most recent watched title + similar picks (not-interested excluded). */
     fun becauseYouWatched(state: AppState, limit: Int = 10): Pair<TitleItem, List<TitleItem>>? {
-        if (!state.personalizedRows) return null
+        if (limit <= 0 || !state.personalizedRows) return null
+        // Most recent by timestamp (imported history may not be sorted).
         val last = state.history
             .filter { it.watchedAt >= state.recResetAt }
-            .firstOrNull() ?: return null
+            .maxByOrNull { it.watchedAt } ?: return null
         val anchor = state.findTitle(last.titleId) ?: return null
+        // Never surface an age-blocked anchor title on a child profile
+        // (e.g. cap was lowered after the title was watched).
+        if (state.ageBlocked(anchor)) return null
         val picks = state.similarTo(anchor, limit + state.notInterested.size)
             .filter { it.id !in state.notInterested }
             .take(limit)
@@ -429,7 +519,7 @@ object AskR2 {
 
     fun answer(state: AppState, rawQuery: String): AssistantReply {
         val titles = state.visibleTitles
-        val q = rawQuery.lowercase().trim()
+        val q = rawQuery.take(200).lowercase().trim()
         if (q.isBlank()) {
             return AssistantReply(
                 "Ask me for a recommendation, e.g. \"sad anime hindi dubbed\" " +

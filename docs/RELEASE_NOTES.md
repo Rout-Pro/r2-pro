@@ -1,5 +1,51 @@
 # R2 PRO — Release Notes
 
+## v1.3.0 (versionCode 4) — Stages 11–15
+
+**Social & Community (Stage 11)**
+- Community screen: social profile with username, bio, avatar choice and
+  privacy controls; friends list with local requests (labelled "syncs when
+  backend configured" — no fake friends or presence).
+- Reviews on Details: 1–5 stars + written review, average rating, report
+  reviews to moderation.
+- Shareable collections: build named collections, share them with an
+  encoded code through the Android share sheet, import codes from friends.
+- Watch Party: Premium hosts create a room with an invite code and local
+  chat; synchronized playback and remote guests activate with Supabase
+  Realtime (**NOT CONFIGURED** yet) and are labelled as such.
+- Notifications center: new arrivals/episodes, plan expiry, party and
+  download updates with unread state. Push delivery NOT CONFIGURED (FCM).
+
+**Offline, profiles & parental (Stage 12)**
+- Real downloads to app-private storage with progress, pause/resume,
+  storage management and offline playback; quality and Wi-Fi-only rules
+  enforced by plan/settings. Only labelled sample/licensed assets download.
+- Multiple profiles (Free 1 / Premium 3 / Ultimate 5) with independent
+  My List, history and settings, plus an optional launch picker.
+- Parental PIN (hashed), per-profile age caps filtering the whole catalog,
+  child-profile restrictions. Device screen shows this device for real;
+  other devices NOT CONFIGURED until backend sync.
+
+**Premium UX (Stage 13)**
+- Voice search, reduced-motion and high-contrast options, advanced Explore
+  filters (duration/availability), data saver, subtitle size/background,
+  audio-language preference, honest trailer slot (no fake trailers).
+
+**Platform Control Center (Stage 14)**
+- Admin Control tab: real local metrics, truthful CONFIGURED/NOT
+  CONFIGURED status for every integration, audit log, maintenance banner,
+  featured rotation, backup export/import, runnable local automation jobs.
+
+**Global (Stage 15)**
+- English + Hindi core UI with in-app language picker (more languages
+  coming soon), RTL-safe layouts, regional availability + territory filter.
+
+Backend migrations `003_social.sql` and `004_profiles_parental.sql` are
+ready to apply; Supabase/TMDB/Razorpay/streaming/Realtime remain
+**NOT CONFIGURED** until credentials are provided — nothing pretends
+otherwise. Release remains debug-signed until a Play upload keystore is
+configured.
+
 ## v1.2.0 (versionCode 3) — Stages 7–10
 
 **Release engineering (Stage 7)**

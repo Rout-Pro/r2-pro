@@ -3,7 +3,7 @@
 **YOUR CINEMA. YOUR WORLD.**
 
 Native Android app (Kotlin + Jetpack Compose), black cinematic atmosphere with
-iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.1.0.
+iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.2.0.
 
 ## What is built
 
@@ -85,16 +85,42 @@ iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.1.0.
   unpublish, featured selection, genres, Home section config, local stats,
   content reports, playback error log, system health. Changes persist and
   reflect immediately. Server-side admin activates with Supabase RLS.
-- **Stage 7 — Test & polish** on real devices (including 6 GB RAM phones).
+## Stages 7-10 (v1.2.0)
 
-See `../PROGRESS.md` for the stage-by-stage status report and
-`../backend/README.md` for backend activation steps.
+- **Stage 7 — Release configuration:** R8 minify + resource shrinking with
+  conservative keep rules, ABI splits (arm64-v8a/x86_64), adaptive R2 icon,
+  cleartext blocked by network security config, backup rules excluding the
+  encrypted-token file, input validation on auth/admin/promo forms. Release
+  is debug-signed until a real Play upload keystore is configured.
+- **Stage 8 — Launch docs:** `../docs/` — deployment guide, env/secrets
+  checklist, Play listing draft, privacy policy draft (legal review
+  required), release notes, support checklist.
+- **Stage 9 — Membership:** Free/Premium/Ultimate plans, honest feature
+  matrix, entitlement engine gating playback quality by plan, promo codes,
+  payment history, labelled preview-plan switcher for testing. Razorpay is
+  **NOT CONFIGURED** — upgrade taps explain the setup; nothing fakes a
+  payment. Server structure: `002_membership.sql` + `create-order` /
+  `razorpay-webhook` Edge Functions (server-side pricing, HMAC-verified
+  grants). Admin Plans tab manages prices/promos.
+- **Stage 10 — Smart discovery:** natural-language search with removable
+  interpreted-filter chips, typo-tolerant matching, live suggestions,
+  score-based recommendations + Because You Watched rail, Like/Not
+  Interested (details + long-press cards), Ask R2 catalog assistant that
+  never invents titles, personalization controls in Profile, and an Admin
+  Quality tab with metadata checks + suggestion review queue. Server AI is
+  NOT CONFIGURED; the local catalog engine is the labelled fallback.
+
+See `../PROGRESS.md` for the stage-by-stage status report,
+`../backend/README.md` for backend activation steps, and `../docs/` for
+deployment, secrets, listing and support preparation.
 
 ## Build
 
 GitHub Actions (`.github/workflows/build-apk.yml`) installs JDK 17 + Gradle
-8.7 and runs `gradle assembleDebug`, uploading artifact `R2Pro-v1.1.0-apk`.
-No Gradle wrapper is bundled, matching the project's CI setup.
+8.7 and runs `gradle assembleDebug assembleRelease bundleRelease`,
+uploading artifacts `R2Pro-v1.2.0-apk` (debug + release APKs) and
+`R2Pro-v1.2.0-aab`. No Gradle wrapper is bundled, matching the project's
+CI setup.
 
 Stack: Kotlin 2.0.21, AGP 8.5.2, Compose BOM 2024.09.00, Material 3,
 Media3 1.4.1, minSdk 26, targetSdk/compileSdk 34.

@@ -375,3 +375,53 @@ install confirmation from Gyan.
 | 14 | Control center | PASS (local) / BLOCKED (server metrics/jobs) |
 | 15 | Global infrastructure | PASS (partial EN/HI/region) / NOT TESTED (device) |
 | 16 | Final QA/docs | FIXED + docs PASS / NOT TESTED until CI + device QA |
+
+## Heavy Recheck Pass — v2.0.1 (versionCode 6), 2026-12-11
+
+Owner demand after final delivery: "Jab final app ban jayega to fir recheck
+krna or heavy kam krna, no bug glitch, smooth hone chahiye sab ok."
+All 19 main Kotlin files audited line-by-line in three parallel passes
+(data layer / main UI / secondary UI + design system). Every finding below
+was FIXED in source; compile + device verification is CI/device work
+(NOT TESTED locally — no local Gradle, per project constraints).
+
+| # | Bug / glitch | Severity | Fix |
+|---|---|---|---|
+| 1 | PiP/fullscreen/system-bar dead (ContextWrapper cast always null) | major | findActivity() unwrap; PiP paused + real aspect + mode listener |
+| 2 | Player listener stale episode (progress/auto-next wrong episode) | major | rememberUpdatedState refs |
+| 3 | Player Retry infinite spinner (no media item / expired URL) | major | retry re-resolves source |
+| 4 | Source-resolve race on fast episode switch | major | CancellationException rethrow + isActive |
+| 5 | Resume point wiped on instant close; finished title resumes at end | major | near-zero guard, near-end restart, 10s checkpoint |
+| 6 | Profile quality + Data Saver cap never applied in player | major | apply on tracks-available, 480p data-saver cap |
+| 7 | Nav/search/filter/scroll lost on tab switch + process death | major | rememberSaveable + ScreenSaver + LazyListState.Saver |
+| 8 | Back from non-Home tab exited app; picker touch fall-through | major | back→Home; overlay consumes touches |
+| 9 | Voice search double-start / wedged mic | major | busy guard, 20s watchdog, app context |
+| 10 | Favorite Series invisible (no rail); Popular rail reversed | major | rail added; sort fixed |
+| 11 | Duplicate-id LazyColumn key crash risk (imported data) | crash | distinctBy id + stable keys everywhere |
+| 12 | Every tap = main-thread full serialize+write; kill-mid-save = total loss | major/perf | coalesced async atomic save (tmp+fsync+rename) |
+| 13 | One malformed JSON entry aborted load; corrupt file → seed overwrite | major | tolerant load, corrupt file preserved + clean reset |
+| 14 | Backup import Frankenstein merge + false success; export leaked token/PIN hash | major | all-or-nothing import + rollback; secrets stripped + permission |
+| 15 | Parental PIN bypass via launch picker; child inherits admin; child sets first PIN | major | data-layer PIN enforcement, can() child check |
+| 16 | PIN brute-force unlimited; single-round SHA-256 | major | 5-try/30s lockout; PBKDF2 50k + legacy verify/rehash |
+| 17 | Unknown age rating = 0 = visible to children | major | fail-closed 18+; admin input validated |
+| 18 | NaN rating silently killed all persistence | major | isFinite validation + sanitize |
+| 19 | Downloads races/parallel writers/path traversal/416 loop/HTML-as-mp4 | major | tokens+locks, safeFile canonical check, fresh retry, content-type guard |
+| 20 | Search crash "under 999999999 hours"; share-code nested-JSON StackOverflow | crash | toLongOrNull+clamp; depth/input caps |
+| 21 | Negative plan expiry = premium forever; price overflow | minor | clamp/normalize |
+| 22 | MetadataCache unsafe/unbounded/colliding; poster cache OOM/race; negative artSeed crash | major/crash | LRU+SHA-256 names+atomic; bounded LRU downsample; mod() |
+| 23 | Admin slug overwrite, silent corrupt defaults, regions/trailer reset, episode field glitch | major | validation + duplicate check + preserve fields + local text state |
+| 24 | Dead buttons (blocked Play, sort-only Explore, share failure silent, permission-gated admin) | major/minor | notices, sorted grid, Boolean share result, hide/disable |
+| 25 | Destructive one-tap actions (delete all, block, end party, profile delete…) | major | confirmation dialogs |
+| 26 | Membership cancel notice always wrong; checkout busy stuck | major | capture before cancel; try/finally |
+| 27 | visibleTitles/rails/search recomputed every recomposition | perf | memoized on inputs; identity caches in data layer |
+| 28 | Admin/Social giant single-item LazyColumn | perf | real lazy lists with keys |
+| 29 | Fog/shimmer full-screen redraw every frame; 18dp card shadows; poster geometry per draw | perf | quantized animation, 10dp shadow, remembered geometry |
+| 30 | Player seek polling/drag churn; dock spring ignores reduced motion; storage walk per tick | perf | 250ms poll, throttled poke, snap, cached storageBytes |
+
+Tests: +7 regression tests (RecheckRegressionTest) — total 43.
+Static verification: Kotlin compiler parse of all 28 files = 0 syntax
+errors (unresolved Android/Compose refs expected without classpath);
+R.string refs all resolve; manifest + res XML parse; no duplicate
+top-level declarations; no unused imports found by scan.
+NOT TESTED: CI compile/test run, on-device PiP/voice/downloads/PIN
+lockout/smoothness — parent CI + owner device QA decide.

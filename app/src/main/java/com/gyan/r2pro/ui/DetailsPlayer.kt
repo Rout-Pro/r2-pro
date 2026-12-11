@@ -7,6 +7,10 @@ import com.gyan.r2pro.data.EntitlementManager
 import com.gyan.r2pro.data.Regions
 
 import android.app.Activity
+import android.app.PictureInPictureModeChangedInfo
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -19,6 +23,8 @@ import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,8 +40,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,12 +85,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +102,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -108,7 +120,11 @@ import com.gyan.r2pro.data.AppState
 import com.gyan.r2pro.data.TmdbClient
 import com.gyan.r2pro.data.PlaybackProviders
 import com.gyan.r2pro.data.TitleItem
+import java.util.Locale
+import java.util.function.Consumer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 // ---------------------------------------------------------------------------
 // DETAILS
@@ -123,32 +139,53 @@ fun DetailsScreen(
     onOpen: (TitleItem) -> Unit
 ) {
     var currentItem by remember(item.id) { mutableStateOf(item) }
-    var showReport by remember { mutableStateOf(false) }
-    var reportSent by remember { mutableStateOf(false) }
+    var showReport by remember(item.id) { mutableStateOf(false) }
+    var reportSent by remember(item.id) { mutableStateOf(false) }
+    var playNotice by remember(item.id) { mutableStateOf<String?>(null) }
+    var episodeNotice by remember(item.id) { mutableStateOf<String?>(null) }
     // Stage 4: enrich TMDB metadata (cast/episodes) when configured.
     LaunchedEffect(item.id) {
         if (item.metadataSource == "TMDB" && item.cast.isEmpty() && TmdbClient.configured) {
-            runCatching { TmdbClient.details(item, state.metadataCache) }
-                .onSuccess { enriched ->
+            try {
+                val enriched = TmdbClient.details(item, state.metadataCache)
+                if (isActive) {
                     currentItem = enriched
                     state.registerTransient(listOf(enriched))
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Enrichment is best-effort; base metadata stays on screen.
+            }
         }
     }
-    var season by remember { mutableIntStateOf(1) }
+    var season by rememberSaveable(item.id) { mutableIntStateOf(1) }
+    val safeSeason = season.coerceIn(1, currentItem.seasons.coerceAtLeast(1))
+    val seasonEpisodes = remember(currentItem.episodes, safeSeason) {
+        currentItem.episodes.filter { it.season == safeSeason }
+    }
+    val similarTitles = remember(
+        currentItem.id, state.catalogTitles, state.transientTitles,
+        state.profiles, state.activeProfileId, state.region
+    ) { state.similarTo(currentItem).distinctBy { it.id } }
     val progress = state.progressFor(item.id)
     val resumeEpisode = progress?.episodeNumber ?: if (currentItem.isEpisodic) 1 else 0
     val inList = state.isInMyList(currentItem.id)
     val favorite = state.isFavorite(currentItem.id)
 
+    val detailsListState = rememberSaveable(item.id, saver = LazyListState.Saver) {
+        LazyListState()
+    }
     LazyColumn(
+        state = detailsListState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 60.dp)
+        // Clear the floating dock, which overlays the bottom of Details.
+        contentPadding = PaddingValues(bottom = 120.dp)
     ) {
-        item {
+        item(key = "header") {
             Box {
                 TitleArtwork(
-                    item,
+                    currentItem,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(4f / 3f),
@@ -196,7 +233,7 @@ fun DetailsScreen(
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     TitleArtwork(
-                        item,
+                        currentItem,
                         modifier = Modifier
                             .width(104.dp)
                             .aspectRatio(2f / 3f),
@@ -222,7 +259,7 @@ fun DetailsScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(currentItem.genres) { genre ->
+                            items(currentItem.genres.distinct(), key = { it }) { genre ->
                                 Text(
                                     genre, color = R2.TextSecondary, fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
@@ -252,15 +289,26 @@ fun DetailsScreen(
                     },
                     icon = Icons.Filled.PlayArrow,
                     filled = currentItem.playable,
-                    onClick = { if (currentItem.playable) onPlay(currentItem, resumeEpisode) },
+                    onClick = {
+                        if (currentItem.playable) {
+                            onPlay(currentItem, resumeEpisode)
+                        } else {
+                            playNotice = currentItem.playBlockedReason
+                                ?: "Playback is not available for this title yet."
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (!currentItem.playable) {
                     Spacer(Modifier.height(8.dp))
                     MetaText(
-                        "Play activates only when a licensed video asset is connected. " +
-                            "Metadata alone never enables playback.",
-                        color = R2.TextMuted, size = 12
+                        playNotice
+                            ?: "Play activates only when a licensed video asset is connected. " +
+                                "Metadata alone never enables playback.",
+                        color = if (playNotice != null) {
+                            Color(0xFFFFD479)
+                        } else R2.TextMuted,
+                        size = 12
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -318,7 +366,11 @@ fun DetailsScreen(
                 if (showReport) {
                     androidx.compose.ui.window.Dialog(onDismissRequest = { showReport = false }) {
                         GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(20.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(20.dp)
+                            ) {
                                 Text(
                                     "Report ${currentItem.title}", color = R2.TextPrimary,
                                     fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -341,6 +393,11 @@ fun DetailsScreen(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                 }
+                                GlassButton(
+                                    text = "Cancel",
+                                    onClick = { showReport = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
@@ -367,8 +424,12 @@ fun DetailsScreen(
                                 DownloadStatus.COMPLETED ->
                                     downloadNotice =
                                         "Saved offline. Play it any time from Downloads."
-                                DownloadStatus.PAUSED, DownloadStatus.FAILED ->
-                                    state.downloadEngine.resume(download.id, state.wifiOnlyDownloads)
+                                DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
+                                    state.downloadEngine.resume(
+                                        download.id, state.wifiOnlyDownloads
+                                    )
+                                    downloadNotice = "Download resumed."
+                                }
                                 DownloadStatus.DOWNLOADING ->
                                     downloadNotice =
                                         "Downloading — manage it in Downloads."
@@ -400,7 +461,11 @@ fun DetailsScreen(
                                 cornerRadius = 26.dp, strong = true,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(20.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(20.dp)
+                                ) {
                                     Text(
                                         "Add to Collection", color = R2.TextPrimary,
                                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -493,7 +558,10 @@ fun DetailsScreen(
                 Text("Cast", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(currentItem.cast) { name ->
+                    itemsIndexed(
+                        currentItem.cast,
+                        key = { index, name -> "$index-$name" }
+                    ) { _, name ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.width(72.dp)
@@ -513,37 +581,51 @@ fun DetailsScreen(
         }
 
         if (currentItem.isEpisodic) {
-            item {
+            item(key = "episodes-header") {
                 Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text("Episodes", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(12.dp))
                     if (currentItem.seasons > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items((1..currentItem.seasons).toList()) { s ->
-                                GlassChip("Season $s", season == s, { season = s })
+                            items((1..currentItem.seasons).toList(), key = { it }) { s ->
+                                GlassChip("Season $s", safeSeason == s, { season = s })
                             }
                         }
                         Spacer(Modifier.height(14.dp))
                     }
+                    episodeNotice?.let { notice ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            notice, color = Color(0xFFFFD479),
+                            fontSize = 12.sp, lineHeight = 17.sp
+                        )
+                    }
                 }
             }
-            if (currentItem.episodes.none { it.season == season }) {
-                item {
+            if (seasonEpisodes.isEmpty()) {
+                item(key = "episodes-empty") {
                     EmptyState(
-                        "No episodes for Season $season yet",
+                        "No episodes for Season $safeSeason yet",
                         "Episode metadata for this season has not been added."
                     )
                     Spacer(Modifier.height(16.dp))
                 }
             }
-            items(currentItem.episodes.filter { it.season == season }, key = { it.season * 1000 + it.number }) { episode ->
+            items(seasonEpisodes, key = { it.season * 1000 + it.number }) { episode ->
                 val epProgress = progress?.takeIf { it.episodeNumber == episode.number }
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 5.dp),
                     cornerRadius = 20.dp,
-                    onClick = { if (currentItem.playable) onPlay(currentItem, episode.number) }
+                    onClick = {
+                        if (currentItem.playable) {
+                            onPlay(currentItem, episode.number)
+                        } else {
+                            episodeNotice = currentItem.playBlockedReason
+                                ?: "Playback is not available for this title yet."
+                        }
+                    }
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -551,7 +633,7 @@ fun DetailsScreen(
                     ) {
                         Box {
                             TitleArtwork(
-                                item,
+                                currentItem,
                                 modifier = Modifier
                                     .width(96.dp)
                                     .aspectRatio(16f / 9f),
@@ -606,17 +688,17 @@ fun DetailsScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(22.dp)) }
+            item(key = "episodes-end") { Spacer(Modifier.height(22.dp)) }
         }
 
-        item {
+        item(key = "reviews") {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 ReviewsSection(currentItem, state)
                 Spacer(Modifier.height(28.dp))
             }
         }
 
-        item {
+        item(key = "more-details") {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 Text("More Details", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
@@ -644,7 +726,7 @@ fun DetailsScreen(
                 }
                 Spacer(Modifier.height(28.dp))
             }
-            PosterRail(stringResource(R.string.details_similar), state.similarTo(currentItem), onOpen)
+            PosterRail(stringResource(R.string.details_similar), similarTitles, onOpen)
         }
     }
 }
@@ -670,6 +752,16 @@ object PlayerSession {
     const val ACTION_TOGGLE = "com.gyan.r2pro.PIP_TOGGLE"
 }
 
+/** Unwraps localized/config wrappers to find the host Activity, if any. */
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return ctx as? Activity
+}
+
 private data class TrackOption(
     val label: String,
     val groupIndex: Int,
@@ -688,7 +780,21 @@ fun PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
-    var episode by remember { mutableIntStateOf(startEpisode) }
+    // Clamp to a real episode: progress/metadata can point at an episode
+    // that no longer exists, which used to resolve a bogus source.
+    var episode by remember(item.id, startEpisode) {
+        mutableIntStateOf(
+            if (!item.isEpisodic || item.episodes.isEmpty()) {
+                if (item.isEpisodic) startEpisode.coerceAtLeast(1) else 0
+            } else {
+                item.episodes.minByOrNull {
+                    kotlin.math.abs(it.number - startEpisode)
+                }?.number ?: startEpisode
+            }
+        )
+    }
+    var retryKey by remember(item.id) { mutableIntStateOf(0) }
+    var inPip by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -701,21 +807,64 @@ fun PlayerScreen(
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableStateOf(0f) }
-    var speed by remember { mutableStateOf(1f) }
-    var landscape by remember { mutableStateOf(false) }
+    var speed by remember(item.id) { mutableStateOf(1f) }
     var videoTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var textTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
-    var qualityLabel by remember { mutableStateOf(state.playbackQuality) }
+    var qualityLabel by remember(item.id) { mutableStateOf(state.playbackQuality) }
+    var qualityAppliedFor by remember(item.id) { mutableStateOf<Int?>(null) }
+    var recordedFor by remember(item.id) { mutableStateOf<Int?>(null) }
 
     val player = remember { ExoPlayer.Builder(context).build() }
     val episodeItem = item.episodes.firstOrNull { it.number == episode }
-    val hasNext = item.isEpisodic && episode < (item.episodes.maxOfOrNull { it.number } ?: 0)
-    val hasPrev = item.isEpisodic && episode > 1
+    // Next/previous are the nearest real episodes, not episode +/- 1
+    // (numbering can have gaps).
+    val nextEpisode = if (item.isEpisodic) {
+        item.episodes.map { it.number }.filter { it > episode }.minOrNull()
+    } else null
+    val prevEpisode = if (item.isEpisodic) {
+        item.episodes.map { it.number }.filter { it < episode }.maxOrNull()
+    } else null
+    val hasNext = nextEpisode != null
+    val hasPrev = prevEpisode != null
+    // The player listener is registered once; it must read current values
+    // through these refs, not first-composition captures (which saved
+    // progress / auto-advanced against the starting episode forever).
+    val currentEpisode by rememberUpdatedState(episode)
+    val currentNextEpisode by rememberUpdatedState(nextEpisode)
 
     fun saveProgressNow() {
         val dur = player.duration
-        if (dur > 0) state.saveProgress(item.id, episode, player.currentPosition, dur)
+        if (dur <= 0) return
+        val pos = player.currentPosition.coerceIn(0, dur)
+        // Never wipe a real resume point with a near-zero position from a
+        // player that was opened and closed before playback got going.
+        val existing = state.progressFor(item.id)
+        if (pos < 2_000 && existing != null &&
+            existing.episodeNumber == currentEpisode && existing.positionMs > 5_000
+        ) {
+            return
+        }
+        state.saveProgress(item.id, currentEpisode, pos, dur)
+    }
+
+    fun applyTrackOverride(type: Int, option: TrackOption?) {
+        val groups = player.currentTracks.groups
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.clearOverridesOfType(type)
+            if (type == C.TRACK_TYPE_TEXT) builder.setTrackTypeDisabled(type, true)
+        } else {
+            if (type == C.TRACK_TYPE_TEXT) builder.setTrackTypeDisabled(type, false)
+            val group = groups.getOrNull(option.groupIndex) ?: return
+            // Track groups can change under a stale option; never apply an
+            // override to a group of the wrong type or a missing track.
+            if (group.type != type || option.trackIndex !in 0 until group.length) return
+            builder.setOverrideForType(
+                TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+            )
+        }
+        player.trackSelectionParameters = builder.build()
     }
 
     fun refreshTracks() {
@@ -753,36 +902,52 @@ fun PlayerScreen(
         videoTracks = videos
         audioTracks = audios
         textTracks = texts
+        // The Profile quality choice must actually take effect, not only
+        // when re-picked from the player menu.
+        if (qualityLabel != "Auto" && qualityAppliedFor != currentEpisode) {
+            videos.firstOrNull {
+                it.label == qualityLabel &&
+                    it.height <= EntitlementManager.qualityCapHeight(state)
+            }?.let { match ->
+                qualityAppliedFor = currentEpisode
+                applyTrackOverride(C.TRACK_TYPE_VIDEO, match)
+            }
+        }
     }
 
-    fun applyTrackOverride(type: Int, option: TrackOption?) {
-        val groups = player.currentTracks.groups
-        val builder = player.trackSelectionParameters.buildUpon()
-        if (option == null) {
-            builder.clearOverridesOfType(type)
-            if (type == C.TRACK_TYPE_TEXT) builder.setTrackTypeDisabled(type, true)
-        } else {
-            if (type == C.TRACK_TYPE_TEXT) builder.setTrackTypeDisabled(type, false)
-            val group = groups.getOrNull(option.groupIndex) ?: return
-            builder.setOverrideForType(
-                TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
-            )
-        }
-        player.trackSelectionParameters = builder.build()
+    fun seekToResumePoint(forEpisode: Int) {
+        val saved = state.progressFor(item.id) ?: return
+        if (saved.episodeNumber != forEpisode || saved.positionMs <= 5_000) return
+        // A finished title resumes from the start, not 1s before the end
+        // (which instantly re-triggered Ended / auto-next).
+        if (saved.durationMs > 0 && saved.positionMs >= saved.durationMs - 15_000) return
+        player.seekTo(saved.positionMs)
     }
 
     // Resolve the playback source: downloaded offline file first, then the
     // licensed provider (signed URL when configured, else labeled sample).
-    LaunchedEffect(item.id, episode) {
+    LaunchedEffect(item.id, episode, retryKey) {
         buffering = true
         errorMessage = null
+        scrubbing = false
+        positionMs = 0
+        durationMs = 0
+        bufferedMs = 0
+        sourceLabel = null
+        videoTracks = emptyList()
+        audioTracks = emptyList()
+        textTracks = emptyList()
         // Stage 13: audio/subtitle language preferences -> track selection.
         val paramsBuilder = player.trackSelectionParameters.buildUpon()
         // Plan quality cap is enforced in track selection, not only in the
         // Profile picker: Auto must not silently select above the cap.
         paramsBuilder.setMaxVideoSize(
             Int.MAX_VALUE,
-            EntitlementManager.qualityCapHeight(state)
+            if (state.dataSaver) {
+                minOf(EntitlementManager.qualityCapHeight(state), 480)
+            } else {
+                EntitlementManager.qualityCapHeight(state)
+            }
         )
         when (state.audioLanguage) {
             "English" -> paramsBuilder.setPreferredAudioLanguage("en")
@@ -793,6 +958,7 @@ fun PlayerScreen(
             "English" -> paramsBuilder.setPreferredTextLanguage("en")
             "Hindi" -> paramsBuilder.setPreferredTextLanguage("hi")
             "Japanese" -> paramsBuilder.setPreferredTextLanguage("ja")
+            "Korean" -> paramsBuilder.setPreferredTextLanguage("ko")
             "Off" -> paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         }
         player.trackSelectionParameters = paramsBuilder.build()
@@ -805,40 +971,41 @@ fun PlayerScreen(
                 MediaItem.fromUri(android.net.Uri.fromFile(offlineFile))
             )
             player.prepare()
-            val savedOffline = state.progressFor(item.id)
-            if (savedOffline != null && savedOffline.episodeNumber == episode &&
-                savedOffline.positionMs > 5_000
-            ) {
-                player.seekTo(savedOffline.positionMs)
-            }
+            seekToResumePoint(episode)
+            player.setPlaybackSpeed(speed)
             player.playWhenReady = true
-            state.recordWatch(item.id, episode)
             return@LaunchedEffect
         }
-        val resolved = runCatching {
-            PlaybackProviders.current().resolve(item, episode, state.authSession?.accessToken)
-        }
-        resolved.onSuccess { source ->
-            if (source == null) {
+        // runCatching would swallow cancellation and let a stale episode's
+        // source overwrite the current one; handle it explicitly.
+        val source = try {
+            PlaybackProviders.current()
+                .resolve(item, episode, state.authSession?.accessToken)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isActive) {
                 buffering = false
-                errorMessage = item.playBlockedReason
-                    ?: "No licensed playback asset is available for this title."
-            } else {
-                sourceLabel = source.label
-                isSample = source.isSample
-                player.setMediaItem(MediaItem.fromUri(source.url))
-                player.prepare()
-                val saved = state.progressFor(item.id)
-                if (saved != null && saved.episodeNumber == episode && saved.positionMs > 5_000) {
-                    player.seekTo(saved.positionMs)
-                }
-                player.playWhenReady = true
-                state.recordWatch(item.id, episode)
+                errorMessage = e.message ?: "Could not resolve playback source"
+                state.logPlaybackError(
+                    item, episode, errorMessage ?: "Source error", -1
+                )
             }
-        }.onFailure { e ->
+            return@LaunchedEffect
+        }
+        if (!isActive) return@LaunchedEffect
+        if (source == null) {
             buffering = false
-            errorMessage = e.message ?: "Could not resolve playback source"
-            state.logPlaybackError(item, episode, errorMessage ?: "Source error", -1)
+            errorMessage = item.playBlockedReason
+                ?: "No licensed playback asset is available for this title."
+        } else {
+            sourceLabel = source.label
+            isSample = source.isSample
+            player.setMediaItem(MediaItem.fromUri(source.url))
+            player.prepare()
+            seekToResumePoint(episode)
+            player.setPlaybackSpeed(speed)
+            player.playWhenReady = true
         }
     }
 
@@ -852,14 +1019,22 @@ fun PlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 PlayerSession.isPlaying = playing
-                if (!playing) saveProgressNow()
+                if (playing) {
+                    if (recordedFor != currentEpisode) {
+                        recordedFor = currentEpisode
+                        state.recordWatch(item.id, currentEpisode)
+                    }
+                } else {
+                    saveProgressNow()
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) {
                     saveProgressNow()
-                    if (state.autoPlayNext && hasNext) goEpisode(episode + 1)
+                    val next = currentNextEpisode
+                    if (state.autoPlayNext && next != null) goEpisode(next)
                 }
             }
 
@@ -871,7 +1046,8 @@ fun PlayerScreen(
                 buffering = false
                 errorMessage = error.message ?: "Playback error"
                 state.logPlaybackError(
-                    item, episode, errorMessage ?: "Playback error", error.errorCode
+                    item, currentEpisode,
+                    errorMessage ?: "Playback error", error.errorCode
                 )
             }
         }
@@ -880,21 +1056,36 @@ fun PlayerScreen(
             if (player.isPlaying) player.pause() else player.play()
         }
         PlayerSession.enterPip = {
-            val activity = context as? Activity
-            if (activity != null && player.isPlaying) {
+            val activity = context.findActivity()
+            if (activity != null) {
+                val playingNow = player.isPlaying
                 val action = RemoteAction(
                     Icon.createWithResource(
-                        context, android.R.drawable.ic_media_pause
+                        context,
+                        if (playingNow) {
+                            android.R.drawable.ic_media_pause
+                        } else {
+                            android.R.drawable.ic_media_play
+                        }
                     ),
-                    "Pause", "Pause playback",
+                    if (playingNow) "Pause" else "Play",
+                    if (playingNow) "Pause playback" else "Resume playback",
                     PendingIntent.getBroadcast(
                         context, 0,
                         Intent(PlayerSession.ACTION_TOGGLE).setPackage(context.packageName),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                     )
                 )
+                // Real video aspect, clamped to the range PiP accepts.
+                val videoSize = player.videoSize
+                val ratio = if (videoSize.width > 0 && videoSize.height > 0) {
+                    (videoSize.width.toFloat() / videoSize.height)
+                        .coerceIn(0.42f, 2.38f)
+                } else {
+                    16f / 9f
+                }
                 val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(16, 9))
+                    .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
                     .setActions(listOf(action))
                     .build()
                 runCatching { activity.enterPictureInPictureMode(params) }
@@ -910,12 +1101,41 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(player) {
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity) {
+        if (activity == null) {
+            onDispose { }
+        } else {
+            inPip = activity.isInPictureInPictureMode
+            val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
+                inPip = info.isInPictureInPictureMode
+                if (inPip) controlsVisible = false
+            }
+            activity.addOnPictureInPictureModeChangedListener(
+                ContextCompat.getMainExecutor(context), listener
+            )
+            onDispose {
+                activity.removeOnPictureInPictureModeChangedListener(listener)
+            }
+        }
+    }
+
+    // Position polling: 250ms keeps the seek bar smooth; progress is also
+    // checkpointed periodically so a kill/crash mid-playback keeps the
+    // resume point. Polling pauses while an error card is up.
+    var lastProgressSaveAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(player, errorMessage != null) {
+        if (errorMessage != null) return@LaunchedEffect
         while (true) {
             if (!scrubbing) positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             bufferedMs = player.bufferedPosition.coerceAtLeast(0)
-            delay(400)
+            val now = System.currentTimeMillis()
+            if (player.isPlaying && now - lastProgressSaveAt >= 10_000) {
+                lastProgressSaveAt = now
+                saveProgressNow()
+            }
+            delay(250)
         }
     }
 
@@ -928,8 +1148,7 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        val activity = context as? Activity
+    DisposableEffect(activity, view) {
         val window = activity?.window
         val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
         controller?.systemBarsBehavior =
@@ -942,8 +1161,10 @@ fun PlayerScreen(
     }
 
     fun poke() {
-        controlsVisible = true
-        lastInteraction = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        // Slider drags call this per move event; don't churn state for it.
+        if (!controlsVisible) controlsVisible = true
+        if (now - lastInteraction > 500) lastInteraction = now
     }
 
     Box(
@@ -988,6 +1209,9 @@ fun PlayerScreen(
                     }
                 }
             },
+            update = { playerView ->
+                if (playerView.player !== player) playerView.player = player
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -998,7 +1222,7 @@ fun PlayerScreen(
             )
         }
 
-        if (errorMessage != null) {
+        if (errorMessage != null && !inPip) {
             GlassCard(
                 cornerRadius = 26.dp, strong = true,
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = 28.dp)
@@ -1021,10 +1245,12 @@ fun PlayerScreen(
                         GlassButton(
                             text = "Retry", filled = true,
                             onClick = {
+                                // Re-run source resolution: prepare() alone
+                                // is a no-op when no media item was set and
+                                // cannot refresh an expired signed URL.
                                 errorMessage = null
                                 buffering = true
-                                player.prepare()
-                                player.playWhenReady = true
+                                retryKey++
                             }
                         )
                         GlassButton(text = "Back", onClick = onBack)
@@ -1036,14 +1262,17 @@ fun PlayerScreen(
         // Skip intro — only when timing metadata exists for this episode.
         val introEnd = episodeItem?.introEndSec
         val introStart = episodeItem?.introStartSec ?: 0
-        if (introEnd != null && errorMessage == null &&
+        if (introEnd != null && errorMessage == null && !inPip &&
             positionMs >= introStart * 1000L && positionMs < introEnd * 1000L
         ) {
             GlassButton(
                 text = "Skip Intro",
                 onClick = {
                     poke()
-                    player.seekTo(introEnd * 1000L)
+                    val target = introEnd * 1000L
+                    player.seekTo(
+                        if (durationMs > 0) target.coerceAtMost(durationMs) else target
+                    )
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -1051,7 +1280,7 @@ fun PlayerScreen(
             )
         }
 
-        if (controlsVisible) {
+        if (controlsVisible && !inPip) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1103,7 +1332,7 @@ fun PlayerScreen(
                 if (hasPrev) {
                     GlassIconButton(
                         Icons.Filled.SkipPrevious, "Previous episode",
-                        onClick = { poke(); goEpisode(episode - 1) },
+                        onClick = { poke(); prevEpisode?.let { goEpisode(it) } },
                         size = 48.dp, iconSize = 26.dp
                     )
                 }
@@ -1128,14 +1357,18 @@ fun PlayerScreen(
                     Icons.Filled.Forward10, "Forward 10 seconds",
                     onClick = {
                         poke()
-                        player.seekTo(player.currentPosition + 10_000)
+                        val target = player.currentPosition + 10_000
+                        player.seekTo(
+                            if (durationMs > 0) target.coerceAtMost(durationMs)
+                            else target
+                        )
                     },
                     size = 54.dp, iconSize = 28.dp
                 )
                 if (hasNext) {
                     GlassIconButton(
                         Icons.Filled.SkipNext, "Next episode",
-                        onClick = { poke(); goEpisode(episode + 1) },
+                        onClick = { poke(); nextEpisode?.let { goEpisode(it) } },
                         size = 48.dp, iconSize = 26.dp
                     )
                 }
@@ -1157,14 +1390,20 @@ fun PlayerScreen(
                 }
                 Slider(
                     value = fraction,
+                    enabled = durationMs > 0,
                     onValueChange = { f ->
                         poke()
                         scrubbing = true
-                        scrubFraction = f
-                        positionMs = (f * durationMs).toLong()
+                        scrubFraction = f.coerceIn(0f, 1f)
+                        positionMs = (scrubFraction * durationMs).toLong()
                     },
                     onValueChangeFinished = {
-                        player.seekTo((scrubFraction * durationMs).toLong())
+                        if (durationMs > 0) {
+                            player.seekTo(
+                                (scrubFraction * durationMs).toLong()
+                                    .coerceIn(0, durationMs)
+                            )
+                        }
                         scrubbing = false
                     },
                     colors = SliderDefaults.colors(
@@ -1197,13 +1436,16 @@ fun PlayerScreen(
                         }
                     )
                     // Quality from actual video tracks (sample = single quality).
-                    val qualityOptions = listOf("Auto") + videoTracks.map { it.label }.distinct()
-                    val lockedQualityOptions = videoTracks
-                        .filter {
-                            it.height > EntitlementManager.qualityCapHeight(state)
-                        }
-                        .map { it.label }
-                        .toSet()
+                    val qualityOptions = remember(videoTracks) {
+                        listOf("Auto") + videoTracks.map { it.label }.distinct()
+                    }
+                    val lockedQualityOptions = remember(
+                        videoTracks, state.planId, state.planExpiresAt
+                    ) {
+                        val cap = EntitlementManager.qualityCapHeight(state)
+                        videoTracks.filter { it.height > cap }
+                            .map { it.label }.toSet()
+                    }
                     PlayerMenuButton(
                         icon = Icons.Filled.HighQuality,
                         label = if (videoTracks.size <= 1 && videoTracks.isNotEmpty()) {
@@ -1215,6 +1457,7 @@ fun PlayerScreen(
                         onSelect = { q ->
                             poke()
                             qualityLabel = q
+                            qualityAppliedFor = episode
                             state.playbackQuality = q
                             state.saveSettings()
                             if (q == "Auto") {
@@ -1265,15 +1508,20 @@ fun PlayerScreen(
                             }
                         }
                     )
+                    val isLandscape = LocalConfiguration.current.orientation ==
+                        Configuration.ORIENTATION_LANDSCAPE
                     GlassIconButton(
-                        icon = if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        icon = if (isLandscape) {
+                            Icons.Filled.FullscreenExit
+                        } else Icons.Filled.Fullscreen,
                         contentDescription = "Toggle fullscreen orientation",
                         onClick = {
                             poke()
-                            landscape = !landscape
-                            (context as? Activity)?.requestedOrientation =
-                                if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            activity?.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
                         },
                         size = 42.dp, iconSize = 20.dp
                     )
@@ -1322,7 +1570,7 @@ private fun PlayerMenuButton(
     disabledOptions: Set<String> = emptySet(),
     onSelect: (String) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(icon) { mutableStateOf(false) }
     Box {
         Row(
             modifier = Modifier
@@ -1373,5 +1621,9 @@ private fun formatTime(ms: Long): String {
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%d:%02d", m, s)
+    }
 }

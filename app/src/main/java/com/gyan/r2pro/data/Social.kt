@@ -1,8 +1,7 @@
 package com.gyan.r2pro.data
 
-import org.json.JSONArray
-import org.json.JSONObject
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Base64
 
 /**
@@ -52,15 +51,17 @@ object CollectionShareCodec {
     private const val PREFIX = "R2PRO-COLLECTION-v1:"
 
     fun encode(collection: TitleCollection, ownerUsername: String): String {
-        val payload = JSONObject().apply {
-            put("app", "R2PRO")
-            put("v", 1)
-            put("name", collection.name)
-            put("owner", ownerUsername)
-            put("titles", JSONArray(collection.titleIds))
+        val payload = buildString {
+            append("{\"app\":\"R2PRO\",\"v\":1,\"name\":")
+            append(jsonString(collection.name))
+            append(",\"owner\":")
+            append(jsonString(ownerUsername))
+            append(",\"titles\":[")
+            append(collection.titleIds.joinToString(",") { jsonString(it) })
+            append("]}")
         }
         val encoded = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(payload.toString().toByteArray(Charsets.UTF_8))
+            .encodeToString(payload.toByteArray(Charsets.UTF_8))
         return PREFIX + encoded
     }
 
@@ -73,16 +74,170 @@ object CollectionShareCodec {
         }.trim()
         if (body.isEmpty()) return null
         val json = String(Base64.getUrlDecoder().decode(body), Charsets.UTF_8)
-        val o = JSONObject(json)
-        if (o.optString("app") != "R2PRO" || o.optInt("v") != 1) return null
-        val name = o.optString("name").take(60)
+        val fields = MiniJson.parseObject(json) ?: return null
+        if (fields["app"] != "R2PRO" || fields["v"] != 1.0) return null
+        val name = (fields["name"] as? String)?.take(60).orEmpty()
         if (name.isBlank()) return null
-        val arr = o.optJSONArray("titles") ?: return null
-        val ids = (0 until arr.length()).map { arr.optString(it) }
+        val rawTitles = fields["titles"] as? List<*> ?: return null
+        val ids = rawTitles.mapNotNull { it as? String }
             .filter { it.isNotBlank() }.distinct().take(200)
         if (ids.isEmpty()) return null
-        Triple(name, o.optString("owner").take(40), ids)
+        Triple(name, (fields["owner"] as? String)?.take(40).orEmpty(), ids)
     }.getOrNull()
+
+    private fun jsonString(value: String): String = buildString {
+        append('"')
+        value.forEach { ch ->
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+            }
+        }
+        append('"')
+    }
+}
+
+/**
+ * Minimal JSON object parser for the share-code envelope only. Keeping this
+ * pure Kotlin (instead of Android's org.json) makes the codec JVM-testable
+ * and avoids accepting arbitrary nested payloads.
+ */
+private object MiniJson {
+    fun parseObject(text: String): Map<String, Any?>? {
+        val parser = Parser(text)
+        val value = parser.parseValue() ?: return null
+        parser.skipWhitespace()
+        if (!parser.atEnd()) return null
+        @Suppress("UNCHECKED_CAST")
+        return value as? Map<String, Any?>
+    }
+
+    private class Parser(private val text: String) {
+        private var index = 0
+        fun atEnd(): Boolean = index >= text.length
+        fun skipWhitespace() {
+            while (index < text.length && text[index].isWhitespace()) index++
+        }
+
+        fun parseValue(): Any? {
+            lastWasNull = false
+            skipWhitespace()
+            if (atEnd()) return null
+            return when (text[index]) {
+                '{' -> parseObject()
+                '[' -> parseArray()
+                '"' -> parseString()
+                't' -> parseLiteral("true", true)
+                'f' -> parseLiteral("false", false)
+                'n' -> parseLiteral("null", null)
+                else -> parseNumber()
+            }
+        }
+
+        private fun parseObject(): Map<String, Any?>? {
+            if (!consume('{')) return null
+            val out = linkedMapOf<String, Any?>()
+            skipWhitespace()
+            if (consume('}')) return out
+            while (true) {
+                skipWhitespace()
+                val key = parseString() ?: return null
+                skipWhitespace()
+                if (!consume(':')) return null
+                val value = parseValue()
+                // JSON null is a valid value; distinguish it from parse failure
+                // by checking whether the literal was actually consumed.
+                if (value == null && !lastWasNull) return null
+                out[key] = value
+                skipWhitespace()
+                if (consume('}')) return out
+                if (!consume(',')) return null
+            }
+        }
+
+        private fun parseArray(): List<Any?>? {
+            if (!consume('[')) return null
+            val out = mutableListOf<Any?>()
+            skipWhitespace()
+            if (consume(']')) return out
+            while (true) {
+                val value = parseValue()
+                if (value == null && !lastWasNull) return null
+                out += value
+                skipWhitespace()
+                if (consume(']')) return out
+                if (!consume(',')) return null
+            }
+        }
+
+        private var lastWasNull = false
+
+        private fun parseLiteral(word: String, value: Any?): Any? {
+            if (!text.startsWith(word, index)) return null
+            index += word.length
+            lastWasNull = value == null
+            return value
+        }
+
+        private fun parseNumber(): Double? {
+            val start = index
+            if (!atEnd() && text[index] == '-') index++
+            while (!atEnd() && (text[index].isDigit() || text[index] in ".eE+-")) index++
+            if (start == index) return null
+            lastWasNull = false
+            return text.substring(start, index).toDoubleOrNull()
+        }
+
+        private fun parseString(): String? {
+            if (!consume('"')) return null
+            val out = StringBuilder()
+            while (!atEnd()) {
+                val ch = text[index++]
+                when (ch) {
+                    '"' -> {
+                        lastWasNull = false
+                        return out.toString()
+                    }
+                    '\\' -> {
+                        if (atEnd()) return null
+                        when (val esc = text[index++]) {
+                            '"', '\\', '/' -> out.append(esc)
+                            'b' -> out.append('\b')
+                            'f' -> out.append('\u000C')
+                            'n' -> out.append('\n')
+                            'r' -> out.append('\r')
+                            't' -> out.append('\t')
+                            'u' -> {
+                                if (index + 4 > text.length) return null
+                                val code = text.substring(index, index + 4).toIntOrNull(16)
+                                    ?: return null
+                                out.append(code.toChar())
+                                index += 4
+                            }
+                            else -> return null
+                        }
+                    }
+                    else -> out.append(ch)
+                }
+            }
+            return null
+        }
+
+        private fun consume(ch: Char): Boolean {
+            skipWhitespace()
+            if (!atEnd() && text[index] == ch) {
+                index++
+                return true
+            }
+            return false
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -163,8 +318,17 @@ object PinHasher {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    fun newSalt(): String =
-        (1..16).map { "abcdef0123456789".random() }.joinToString("")
+    fun verify(pin: String, salt: String, expectedHash: String): Boolean {
+        val actual = hash(pin, salt).toByteArray(Charsets.UTF_8)
+        val expected = expectedHash.lowercase().toByteArray(Charsets.UTF_8)
+        return MessageDigest.isEqual(actual, expected)
+    }
+
+    fun newSalt(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
 }
 
 // ---------------------------------------------------------------------------

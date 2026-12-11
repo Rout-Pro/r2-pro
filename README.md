@@ -3,7 +3,7 @@
 **YOUR CINEMA. YOUR WORLD.**
 
 Native Android app (Kotlin + Jetpack Compose), black cinematic atmosphere with
-iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.0.0.
+iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.1.0.
 
 ## What is built
 
@@ -58,32 +58,42 @@ iOS-inspired Liquid Glass. Package `com.gyan.r2pro`, version 1.0.0.
   watch history, recent searches and settings persist in a JSON file in
   private storage and survive restarts.
 
-## What needs configuration (later stages)
+## Stages 3-6 (v1.1.0)
 
-- **Stage 3 — Supabase:** set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in
-  `BackendConfig` (inject via build config / CI secrets, never hardcode real
-  keys). Then swap the local repository implementations for Supabase Auth +
-  PostgreSQL sync (tables: profiles, movies, anime, series, seasons,
-  episodes, video_assets, subtitles, genres, watch_history, watchlist,
-  user_settings, admin_roles) with row-level security policies.
-- **Stage 4 — TMDB:** set `TMDB_API_KEY` in `BackendConfig` for real
-  metadata (titles, posters, backdrops, cast, ratings). TMDB provides
-  metadata only — it does not grant streaming rights or video files.
-  Follow TMDB's licensing/attribution requirements.
-- **Stage 5 — Licensed streaming:** connect a licensed video hosting/streaming
-  provider (upload, encoding, HLS/DASH adaptive playback, signed URLs,
-  subtitle tracks, multiple audio tracks) and return per-title sources from
-  `StreamingConfig.sourceFor()`. Only stream content R2 PRO owns or is
-  licensed to distribute.
-- **Stage 6 — Admin Panel:** separate secure panel (add/edit/publish content,
-  seasons/episodes, posters, licensed video assets, subtitles, genres,
-  users) in the same dark Liquid Glass style, admin-role gated.
+- **Stage 3 — Backend structure:** SQL migrations with full schema + RLS in
+  `../backend/supabase/migrations/`, signed-URL Edge Function stub, and a
+  real Supabase client in the app (email auth, PostgREST sync of watchlist /
+  progress / settings, Keystore-encrypted refresh token). **NOT CONFIGURED**
+  until a Supabase project URL + anon key are supplied (inject via build
+  config / CI secrets, never hardcode real keys; service-role key only in
+  Edge Function secrets). Local profile keeps working meanwhile.
+- **Stage 4 — Metadata:** TMDB client (trending/popular/discover/search/
+  details/credits/seasons/similar, cached) — **NOT CONFIGURED** until a TMDB
+  API key is supplied. AniList anime metadata is live (public GraphQL, no
+  key) from Explore → Metadata Sources. Every title carries an availability
+  state (Metadata Only / Licensed Available / Coming Soon / Unavailable /
+  Sample Preview) shown as a badge; Play enables only for a licensed asset
+  or the labelled sample. TMDB/AniList metadata never grants streaming rights.
+- **Stage 5 — Player hardening:** Picture-in-Picture, previous episode,
+  buffering + error/retry states with a local error log, quality/audio/
+  subtitle selection from real ExoPlayer tracks, metadata-driven Skip Intro,
+  signed-URL provider interface. Licensed streaming itself is **BLOCKED**
+  until a licensed provider + signing secrets + licensed assets exist.
+- **Stage 6 — Admin Panel:** in-app, from Profile. Local preview mode with
+  role-based permission checks (Super Admin / Content Manager / Moderator /
+  Analytics Viewer): add/edit/delete titles, seasons/episodes, publish/
+  unpublish, featured selection, genres, Home section config, local stats,
+  content reports, playback error log, system health. Changes persist and
+  reflect immediately. Server-side admin activates with Supabase RLS.
 - **Stage 7 — Test & polish** on real devices (including 6 GB RAM phones).
+
+See `../PROGRESS.md` for the stage-by-stage status report and
+`../backend/README.md` for backend activation steps.
 
 ## Build
 
 GitHub Actions (`.github/workflows/build-apk.yml`) installs JDK 17 + Gradle
-8.7 and runs `gradle assembleDebug`, uploading artifact `R2Pro-v1.0.0-apk`.
+8.7 and runs `gradle assembleDebug`, uploading artifact `R2Pro-v1.1.0-apk`.
 No Gradle wrapper is bundled, matching the project's CI setup.
 
 Stack: Kotlin 2.0.21, AGP 8.5.2, Compose BOM 2024.09.00, Material 3,

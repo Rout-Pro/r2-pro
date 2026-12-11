@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Stage 15: Hindi translations for core UI strings. -->
+<resources>
+    <string name="app_name">R2 PRO</string>
+    <string name="tagline">YOUR CINEMA. YOUR WORLD.</string>
+
+    <string name="nav_home">होम</string>
+    <string name="nav_explore">एक्सप्लोर</string>
+    <string name="nav_search">खोजें</string>
+    <string name="nav_my_list">मेरी सूची</string>
+    <string name="nav_profile">प्रोफ़ाइल</string>
+
+    <string name="home_greeting">शुभ संध्या, %1$s</string>
+    <string name="home_continue_watching">देखना जारी रखें</string>
+    <string name="home_trending_movies">ट्रेंडिंग फ़िल्में</string>
+    <string name="home_popular_anime">लोकप्रिय एनीमे</string>
+    <string name="home_recently_added">हाल में जोड़ा गया</string>
+    <string name="home_popular_series">लोकप्रिय सीरीज़</string>
+    <string name="home_top_rated">सबसे अच्छी रेटिंग</string>
+    <string name="home_recommended">आपके लिए सुझाव</string>
+    <string name="home_recently_watched">हाल में देखा गया</string>
+    <string name="home_watch_now">अभी देखें</string>
+    <string name="home_more_info">और जानकारी</string>
+    <string name="home_see_all">सभी देखें</string>
+    <string name="home_notifications">सूचनाएँ</string>
+
+    <string name="explore_title">एक्सप्लोर</string>
+    <string name="explore_subtitle">फ़िल्में, एनीमे और सीरीज़ — आपके हिसाब से फ़िल्टर।</string>
+    <string name="search_title">खोजें</string>
+    <string name="search_hint">फ़िल्में, एनीमे, सीरीज़, मूड...</string>
+    <string name="search_recent">हाल की खोजें</string>
+    <string name="search_trending">ट्रेंडिंग खोजें</string>
+    <string name="search_clear">साफ़ करें</string>
+
+    <string name="my_list_title">मेरी सूची</string>
+    <string name="my_list_subtitle">आपकी सहेजी हुई हर चीज़, एक ही जगह।</string>
+    <string name="profile_title">प्रोफ़ाइल</string>
+    <string name="profile_preferences">पसंद</string>
+    <string name="profile_notifications">सूचनाएँ</string>
+    <string name="profile_privacy">गोपनीयता</string>
+    <string name="profile_sign_out">साइन आउट</string>
+    <string name="profile_watch_history">देखने का इतिहास</string>
+
+    <string name="membership_title">सदस्यता</string>
+    <string name="membership_view_plans">प्लान देखें</string>
+    <string name="plan_free">फ़्री</string>
+    <string name="plan_premium">प्रीमियम</string>
+    <string name="plan_ultimate">अल्टीमेट</string>
+
+    <string name="player_play">चलाएँ</string>
+    <string name="player_pause">रोकें</string>
+    <string name="player_skip_intro">इंट्रो छोड़ें</string>
+    <string name="player_next_episode">अगला एपिसोड</string>
+    <string name="player_previous_episode">पिछला एपिसोड</string>
+    <string name="player_back_10">10 सेकंड पीछे</string>
+    <string name="player_forward_10">10 सेकंड आगे</string>
+    <string name="player_autoplay_next">अगला अपने-आप चलाएँ</string>
+    <string name="player_sample_stream">सैंपल प्रीव्यू स्ट्रीम</string>
+
+    <string name="details_play_now">अभी चलाएँ</string>
+    <string name="details_add_my_list">मेरी सूची में जोड़ें</string>
+    <string name="details_in_my_list">मेरी सूची में है</string>
+    <string name="details_cast">कलाकार</string>
+    <string name="details_episodes">एपिसोड</string>
+    <string name="details_similar">मिलते-जुलते शीर्षक</string>
+    <string name="details_download">डाउनलोड</string>
+    <string name="details_reviews">समीक्षाएँ</string>
+
+    <string name="community_title">समुदाय</string>
+    <string name="downloads_title">डाउनलोड</string>
+    <string name="profiles_title">प्रोफ़ाइल</string>
+    <string name="who_watching">कौन देख रहा है?</string>
+    <string name="details_trailer">ट्रेलर</string>
+    <string name="profile_community">कम्युनिटी</string>
+    <string name="profile_downloads">डाउनलोड</string>
+    <string name="profile_profiles">प्रोफ़ाइल</string>
+    <string name="settings_app_language">ऐप भाषा</string>
+    <string name="settings_audio_language">ऑडियो भाषा</string>
+    <string name="settings_data_saver">डेटा सेवर</string>
+    <string name="settings_download_quality">डाउनलोड क्वालिटी</string>
+    <string name="settings_high_contrast">हाई कंट्रास्ट टेक्स्ट</string>
+    <string name="settings_reduced_motion">कम मोशन</string>
+    <string name="settings_region">क्षेत्र</string>
+    <string name="settings_subtitle_bg">सबटाइटल बैकग्राउंड</string>
+    <string name="settings_subtitle_size">सबटाइटल आकार</string>
+    <string name="settings_wifi_only">केवल Wi-Fi पर डाउनलोड</string>
+</resources>

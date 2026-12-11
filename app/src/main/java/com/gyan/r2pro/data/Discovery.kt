@@ -331,7 +331,7 @@ object RecommendationEngine {
      * off this degrades to plain popularity order.
      */
     fun recommended(state: AppState, limit: Int = 10): List<TitleItem> {
-        val titles = state.publishedTitles
+        val titles = state.visibleTitles
         val excluded = state.notInterested.toSet()
         if (!state.personalizedRows) {
             return titles.filter { it.id !in excluded }
@@ -397,7 +397,7 @@ data class AssistantReply(val text: String, val titles: List<TitleItem>)
 object AskR2 {
 
     fun answer(state: AppState, rawQuery: String): AssistantReply {
-        val titles = state.publishedTitles
+        val titles = state.visibleTitles
         val q = rawQuery.lowercase().trim()
         if (q.isBlank()) {
             return AssistantReply(

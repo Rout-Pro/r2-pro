@@ -1,5 +1,22 @@
 package com.gyan.r2pro.ui
 
+import android.Manifest
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.gyan.r2pro.R
+import com.gyan.r2pro.data.Availability
+import com.gyan.r2pro.data.Regions
+import kotlinx.coroutines.delay
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +44,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -79,7 +97,7 @@ fun HomeScreen(
     onProfile: () -> Unit,
     onExplore: () -> Unit
 ) {
-    val titles = state.publishedTitles
+    val titles = state.visibleTitles
     val featuredPool = remember(titles) {
         val flagged = titles.filter { it.featured }
         (flagged + titles.sortedByDescending { it.popularity })
@@ -87,6 +105,16 @@ fun HomeScreen(
     }
     var featuredIndex by remember { mutableIntStateOf(0) }
     val featured = featuredPool.getOrNull(featuredIndex) ?: featuredPool.firstOrNull()
+
+    // Stage 14 global config: featured rotation (admin-controlled).
+    LaunchedEffect(state.featuredRotationOn, state.reducedMotion, featuredPool.size) {
+        if (state.featuredRotationOn && !state.reducedMotion && featuredPool.size > 1) {
+            while (true) {
+                delay(7000)
+                featuredIndex = (featuredIndex + 1) % featuredPool.size
+            }
+        }
+    }
 
     val continueWatching = state.progress.values
         .sortedByDescending { it.updatedAt }
@@ -115,7 +143,10 @@ fun HomeScreen(
                         fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text("Good evening, Gyan", color = R2.TextSecondary, fontSize = 13.sp)
+                    Text(
+                        stringResource(R.string.home_greeting, state.activeProfile.name),
+                        color = R2.TextSecondary, fontSize = 13.sp
+                    )
                 }
                 GlassIconButton(
                     icon = Icons.Filled.AutoAwesome,
@@ -127,12 +158,41 @@ fun HomeScreen(
                     icon = Icons.Filled.Notifications,
                     contentDescription = "Notifications",
                     onClick = onNotifications,
-                    badge = state.notificationsOn
+                    badge = state.unreadNotificationCount > 0
                 )
                 Spacer(Modifier.width(10.dp))
                 Box(modifier = Modifier.clickable { onProfile() }) {
-                    GlassAvatar("Gyan", size = 44.dp)
+                    GlassAvatar(state.activeProfile.name, size = 44.dp, seed = state.avatarSeed)
                 }
+            }
+        }
+
+        if (state.maintenanceBannerOn && state.maintenanceBanner.isNotBlank()) {
+            item {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    cornerRadius = 20.dp,
+                    strong = true
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Info, contentDescription = null,
+                            tint = Color(0xFFFFD479), modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            state.maintenanceBanner, color = R2.TextPrimary,
+                            fontSize = 13.sp, lineHeight = 18.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
             }
         }
 
@@ -218,7 +278,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(16.dp))
                         Row {
                             GlassButton(
-                                text = if (featured.playable) "Watch Now"
+                                text = if (featured.playable) stringResource(R.string.home_watch_now)
                                     else featured.playBlockedReason ?: "Unavailable",
                                 icon = Icons.Filled.PlayArrow,
                                 filled = featured.playable,
@@ -232,7 +292,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             GlassButton(
-                                text = "More Info",
+                                text = stringResource(R.string.home_more_info),
                                 icon = Icons.Filled.Info,
                                 onClick = { onOpen(featured) }
                             )
@@ -259,7 +319,7 @@ fun HomeScreen(
 
         if (continueWatching.isNotEmpty()) {
             item {
-                SectionHeader("Continue Watching")
+                SectionHeader(stringResource(R.string.home_continue_watching))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -283,31 +343,31 @@ fun HomeScreen(
                 .forEach { section ->
                     when (section) {
                         HomeSection.TRENDING_MOVIES -> PosterRail(
-                            section.label,
+                            stringResource(R.string.home_trending_movies),
                             titles.filter { it.type == ContentType.MOVIE }.sortedByDescending { it.popularity },
                             onOpen, onSeeAll = onExplore,
                             onLongPress = { cardActionsFor = it }
                         )
                         HomeSection.POPULAR_ANIME -> PosterRail(
-                            section.label,
+                            stringResource(R.string.home_popular_anime),
                             titles.filter { it.type == ContentType.ANIME }.sortedByDescending { it.popularity },
                             onOpen, onSeeAll = onExplore,
                             onLongPress = { cardActionsFor = it }
                         )
                         HomeSection.RECENTLY_ADDED -> PosterRail(
-                            section.label,
+                            stringResource(R.string.home_recently_added),
                             titles.sortedBy { it.addedDaysAgo }.take(10),
                             onOpen, onSeeAll = onExplore,
                             onLongPress = { cardActionsFor = it }
                         )
                         HomeSection.POPULAR_SERIES -> PosterRail(
-                            section.label,
+                            stringResource(R.string.home_popular_series),
                             titles.filter { it.type == ContentType.SERIES }.sortedByDescending { it.popularity },
                             onOpen, onSeeAll = onExplore,
                             onLongPress = { cardActionsFor = it }
                         )
                         HomeSection.TOP_RATED -> PosterRail(
-                            section.label,
+                            stringResource(R.string.home_top_rated),
                             titles.sortedByDescending { it.rating }.take(10),
                             onOpen, onSeeAll = onExplore,
                             onLongPress = { cardActionsFor = it }
@@ -316,7 +376,7 @@ fun HomeScreen(
                             // Stage 10 score-based engine: favorites, likes,
                             // recency-weighted history, language, popularity.
                             PosterRail(
-                                section.label,
+                                stringResource(R.string.home_recommended),
                                 RecommendationEngine.recommended(state),
                                 onOpen, onSeeAll = onExplore,
                                 onLongPress = { cardActionsFor = it }
@@ -335,7 +395,7 @@ fun HomeScreen(
                         }
                         HomeSection.RECENTLY_WATCHED -> if (recentlyWatched.isNotEmpty()) {
                             PosterRail(
-                                section.label, recentlyWatched, onOpen,
+                                stringResource(R.string.home_recently_watched), recentlyWatched, onOpen,
                                 onLongPress = { cardActionsFor = it }
                             )
                         }
@@ -382,12 +442,20 @@ fun ExploreScreen(
     var minRating by remember { mutableStateOf(0.0) }
     var sortMode by remember { mutableStateOf(SortMode.POPULARITY) }
     var animeKind by remember { mutableStateOf<String?>(null) } // Dubbed / Subbed
+    // Stage 13 advanced filters
+    var durationFilter by remember { mutableStateOf<String?>(null) }
+    var availabilityFilter by remember { mutableStateOf<Availability?>(null) }
+    var playableOnly by remember { mutableStateOf(false) }
     var cardActionsFor by remember { mutableStateOf<TitleItem?>(null) }
 
     val filtersActive = typeFilter != null || genreFilter != null || yearFilter != null ||
-        languageFilter != null || minRating > 0.0 || animeKind != null
+        languageFilter != null || minRating > 0.0 || animeKind != null ||
+        durationFilter != null || availabilityFilter != null || playableOnly
 
-    val results = state.publishedTitles.filter { item ->
+    fun durationOf(item: TitleItem): Int =
+        item.runtimeMin ?: item.episodes.firstOrNull()?.durationMin ?: 0
+
+    val results = state.visibleTitles.filter { item ->
         (typeFilter == null || item.type == typeFilter) &&
             (genreFilter == null || genreFilter in item.genres) &&
             (yearFilter == null || item.year >= yearFilter!!) &&
@@ -395,7 +463,15 @@ fun ExploreScreen(
             item.rating >= minRating &&
             (animeKind == null ||
                 (animeKind == "Dubbed" && item.dubbed) ||
-                (animeKind == "Subbed" && item.subbed))
+                (animeKind == "Subbed" && item.subbed)) &&
+            (durationFilter == null || when (durationFilter) {
+                "Under 30m" -> durationOf(item) in 1..29
+                "30-90m" -> durationOf(item) in 30..90
+                "90m+" -> durationOf(item) > 90
+                else -> true
+            }) &&
+            (availabilityFilter == null || item.availability == availabilityFilter) &&
+            (!playableOnly || item.playable)
     }.let { list ->
         when (sortMode) {
             SortMode.POPULARITY -> list.sortedByDescending { it.popularity }
@@ -415,9 +491,15 @@ fun ExploreScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Text("Explore", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.explore_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(4.dp))
-                Text("Movies, anime and series — filtered your way.", color = R2.TextSecondary, fontSize = 13.sp)
+                Text(stringResource(R.string.explore_subtitle), color = R2.TextSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(3.dp))
+                MetaText(
+                    "Region: ${Regions.label(state.region)} (${state.region}) • " +
+                        "age cap ${state.activeProfile.ageCapLabel}",
+                    color = R2.TextMuted, size = 11
+                )
             }
 
             // Type selector
@@ -459,6 +541,27 @@ fun ExploreScreen(
                     GlassChip("Sort: ${mode.label}", sortMode == mode, { sortMode = mode })
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            // Stage 13: duration + availability filters
+            ChipRow {
+                GlassChip("Any Duration", durationFilter == null, { durationFilter = null })
+                listOf("Under 30m", "30-90m", "90m+").forEach { d ->
+                    GlassChip(d, durationFilter == d, {
+                        durationFilter = if (durationFilter == d) null else d
+                    })
+                }
+                GlassChip("Playable Now", playableOnly, { playableOnly = !playableOnly })
+                Availability.values().forEach { availability ->
+                    GlassChip(
+                        availability.label,
+                        availabilityFilter == availability,
+                        {
+                            availabilityFilter =
+                                if (availabilityFilter == availability) null else availability
+                        }
+                    )
+                }
+            }
             Spacer(Modifier.height(22.dp))
         }
 
@@ -495,8 +598,8 @@ fun ExploreScreen(
             }
         } else {
             item {
-                val movies = state.publishedTitles.filter { it.type == ContentType.MOVIE }
-                val anime = state.publishedTitles.filter { it.type == ContentType.ANIME }
+                val movies = state.visibleTitles.filter { it.type == ContentType.MOVIE }
+                val anime = state.visibleTitles.filter { it.type == ContentType.ANIME }
                 Text(
                     "MOVIES", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
@@ -510,7 +613,7 @@ fun ExploreScreen(
                     .forEach { genre ->
                         PosterRail(
                             genre,
-                            state.publishedTitles.filter { genre in it.genres }.sortedByDescending { it.popularity },
+                            state.visibleTitles.filter { genre in it.genres }.sortedByDescending { it.popularity },
                             onOpen
                         )
                     }
@@ -576,11 +679,87 @@ fun SearchScreen(
     var cardActionsFor by remember { mutableStateOf<TitleItem?>(null) }
     var showAskR2 by remember { mutableStateOf(false) }
 
+    // Stage 13 voice search (Android SpeechRecognizer, graceful fallback).
+    val context = LocalContext.current
+    var listening by remember { mutableStateOf(false) }
+    var voiceNotice by remember { mutableStateOf<String?>(null) }
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else null
+    }
+    DisposableEffect(recognizer) {
+        onDispose { runCatching { recognizer?.destroy() } }
+    }
+    fun startListening() {
+        val rec = recognizer
+        if (rec == null) {
+            voiceNotice = "Voice search is not available on this device."
+            return
+        }
+        voiceNotice = null
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { listening = true }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { listening = false }
+            override fun onError(error: Int) {
+                listening = false
+                voiceNotice = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH ->
+                        "Could not understand that — try again."
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        "Microphone permission is needed for voice search."
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                        "Voice search needs a network connection on this device."
+                    else -> "Voice search stopped (error $error)."
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                listening = false
+                val matches = results?.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION
+                )
+                val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                if (spoken.isNotEmpty()) {
+                    query = spoken
+                    parsedOverride = null
+                    state.addRecentSearch(spoken)
+                } else {
+                    voiceNotice = "Could not understand that — try again."
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, state.appLanguage)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title, genre or mood")
+        }
+        runCatching { rec.startListening(intent) }
+            .onFailure {
+                listening = false
+                voiceNotice = "Voice search could not start on this device."
+            }
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startListening()
+        else voiceNotice = "Microphone permission is needed for voice search."
+    }
+
     val parsed = parsedOverride ?: QueryParser.parse(query, state.genres)
-    val results = SmartSearch.search(state.publishedTitles, parsed)
+    val results = SmartSearch.search(state.visibleTitles, parsed)
         .filter { genreFilter == null || genreFilter in it.genres }
     val suggestions = if (query.isNotBlank()) {
-        SmartSearch.suggestions(state.publishedTitles, query)
+        SmartSearch.suggestions(state.visibleTitles, query)
             .filterNot { it.equals(query.trim(), ignoreCase = true) }
     } else {
         emptyList()
@@ -604,7 +783,7 @@ fun SearchScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Search", color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(stringResource(R.string.search_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                         Spacer(Modifier.height(4.dp))
                         MetaText(
                             "Try \"sad anime hindi dubbed\" or \"action series 2024 top rated\"",
@@ -612,10 +791,34 @@ fun SearchScreen(
                         )
                     }
                     GlassIconButton(
+                        icon = Icons.Filled.Mic,
+                        contentDescription = if (listening) {
+                            "Listening... tap to stop"
+                        } else "Voice search",
+                        filled = listening,
+                        onClick = {
+                            if (listening) {
+                                recognizer?.stopListening()
+                                listening = false
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    GlassIconButton(
                         icon = Icons.Filled.AutoAwesome,
                         contentDescription = "Ask R2",
                         onClick = { showAskR2 = true }
                     )
+                }
+                if (listening) {
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("Listening... speak now.", color = R2.TextPrimary, size = 13)
+                }
+                voiceNotice?.let { notice ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(notice, color = Color(0xFFFFD479), fontSize = 12.sp, lineHeight = 17.sp)
                 }
                 Spacer(Modifier.height(16.dp))
                 // Large glass search field
@@ -632,7 +835,7 @@ fun SearchScreen(
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
-                            Text("Movies, anime, series, moods...", color = R2.TextMuted, fontSize = 15.sp)
+                            Text(stringResource(R.string.search_hint), color = R2.TextMuted, fontSize = 15.sp)
                         }
                         BasicTextField(
                             value = query,
@@ -712,7 +915,7 @@ fun SearchScreen(
                         Icon(Icons.Filled.History, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Recent Searches", color = R2.TextPrimary, fontSize = 16.sp,
+                            stringResource(R.string.search_recent), color = R2.TextPrimary, fontSize = 16.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                         )
                         Text(
@@ -739,7 +942,7 @@ fun SearchScreen(
                 ) {
                     Icon(Icons.Filled.TrendingUp, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Trending Searches", color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.search_trending), color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
                 ChipRow {
@@ -750,7 +953,7 @@ fun SearchScreen(
                 Spacer(Modifier.height(26.dp))
                 PosterRail(
                     "Trending Now",
-                    state.publishedTitles.sortedByDescending { it.popularity }.take(10),
+                    state.visibleTitles.sortedByDescending { it.popularity }.take(10),
                     onOpen,
                     onLongPress = { cardActionsFor = it }
                 )

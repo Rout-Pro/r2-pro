@@ -19,7 +19,7 @@ class RecommendationEngineTest {
         "comedy-candidate", genres = listOf("Comedy"), popularity = 60, rating = 8.0
     )
     private val hidden = testTitle(
-        "hidden", genres = listOf("Action"), popularity = 100, rating = 10.0
+        "hidden", genres = listOf("Horror"), popularity = 100, rating = 10.0
     )
     private val catalog = listOf(favorite, actionCandidate, comedyCandidate, hidden)
 

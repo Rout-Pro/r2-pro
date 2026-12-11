@@ -20,8 +20,25 @@ data class Episode(
     val title: String,
     val durationMin: Int,
     val audioLanguages: List<String>,
-    val subtitles: List<String>
+    val subtitles: List<String>,
+    val season: Int = 1,
+    /** Skip-intro timing metadata (seconds). Null = unknown, button hidden. */
+    val introStartSec: Int? = null,
+    val introEndSec: Int? = null
 )
+
+/**
+ * Honest playback availability for a title (Stage 4/5).
+ * Metadata existing never implies streaming rights.
+ */
+enum class Availability(val label: String) {
+    METADATA_ONLY("Metadata Only"),
+    LICENSED_AVAILABLE("Licensed Available"),
+    COMING_SOON("Coming Soon"),
+    UNAVAILABLE("Unavailable"),
+    /** Bundled original titles playable via the clearly labelled sample stream. */
+    SAMPLE_PREVIEW("Sample Preview")
+}
 
 data class TitleItem(
     val id: String,
@@ -41,10 +58,34 @@ data class TitleItem(
     val addedDaysAgo: Int,
     val dubbed: Boolean = false,
     val subbed: Boolean = false,
+    val availability: Availability = Availability.SAMPLE_PREVIEW,
+    /** Licensed asset reference/URL (Stage 5/6). Never an unauthorized source. */
+    val videoAssetUrl: String? = null,
+    val published: Boolean = true,
+    val featured: Boolean = false,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    /** Metadata provenance: "R2 PRO Original", "TMDB", "AniList", ... */
+    val metadataSource: String = "R2 PRO Original",
+    val externalId: String? = null,
     /** Deterministic seed that drives the procedural poster artwork. */
     val artSeed: Int
 ) {
     val isEpisodic: Boolean get() = type != ContentType.MOVIE
+
+    /** Play is enabled only with a licensed asset or the labelled sample. */
+    val playable: Boolean
+        get() = availability == Availability.SAMPLE_PREVIEW ||
+            (availability == Availability.LICENSED_AVAILABLE && !videoAssetUrl.isNullOrBlank())
+
+    val playBlockedReason: String?
+        get() = when {
+            playable -> null
+            availability == Availability.COMING_SOON -> "Coming Soon"
+            availability == Availability.UNAVAILABLE -> "Unavailable"
+            availability == Availability.LICENSED_AVAILABLE -> "Licensed asset not connected"
+            else -> "Metadata only — no licensed video"
+        }
     val runtimeLabel: String
         get() = if (runtimeMin != null) {
             val h = runtimeMin / 60
@@ -89,8 +130,15 @@ object BackendConfig {
     const val SUPABASE_ANON_KEY = ""   // NOT CONFIGURED — Stage 3
     const val TMDB_API_KEY = ""        // NOT CONFIGURED — Stage 4
 
+    /** AniList GraphQL needs no key for public metadata reads. */
+    const val ANILIST_ENDPOINT = "https://graphql.anilist.co"
+    /** Supabase Edge Function that mints signed playback URLs (Stage 5). */
+    const val SIGNED_URL_FUNCTION = "signed-playback-url"
+
     val supabaseConfigured: Boolean get() = SUPABASE_URL.isNotBlank() && SUPABASE_ANON_KEY.isNotBlank()
     val tmdbConfigured: Boolean get() = TMDB_API_KEY.isNotBlank()
+    val supabaseStatus: String get() = if (supabaseConfigured) "Configured" else "NOT CONFIGURED"
+    val tmdbStatus: String get() = if (tmdbConfigured) "Configured" else "NOT CONFIGURED"
 }
 
 /** Repository boundary: local implementation now, Supabase/TMDB later. */
@@ -111,7 +159,11 @@ private fun eps(count: Int, baseMin: Int, names: List<String>, audio: List<Strin
             title = names.getOrElse(n - 1) { "Chapter $n" },
             durationMin = baseMin + (n % 5),
             audioLanguages = audio,
-            subtitles = subs
+            subtitles = subs,
+            season = 1,
+            // Sample timing metadata so Skip Intro is metadata-driven.
+            introStartSec = 5,
+            introEndSec = 85
         )
     }
 
@@ -356,8 +408,8 @@ object Catalog {
 
     val featured: TitleItem = titles.first { it.id == "neon-ronin" }
 
-    fun similarTo(item: TitleItem, limit: Int = 8): List<TitleItem> =
-        titles.filter { it.id != item.id }
+    fun similarTo(item: TitleItem, limit: Int = 8, pool: List<TitleItem> = titles): List<TitleItem> =
+        pool.filter { it.id != item.id }
             .sortedByDescending { other ->
                 other.genres.count { it in item.genres } * 10 +
                     (if (other.type == item.type) 5 else 0) + other.popularity / 10

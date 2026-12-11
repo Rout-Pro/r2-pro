@@ -96,4 +96,96 @@ install confirmation from Gyan.
 3. TMDB API key → activates movie/TV metadata.
 4. Licensed streaming provider + signing keys + licensed assets →
    activates real playback + signed URLs.
-5. Razorpay (Stage 9), signing keystore (Stage 7) — later chunks.
+5. Razorpay account + keys (Stage 9 structure done in v1.2.0; charging
+   NOT CONFIGURED), Play upload keystore (Stage 7 release is debug-signed
+   until configured).
+
+
+## Stage 7 — Release configuration (this chunk, v1.2.0)
+- Release build type: R8 minify + resource shrinking, conservative
+  proguard-rules.pro (app package, Compose, Media3, DataStore, enums
+  persisted by name, framework callbacks), debug signing fallback with
+  explicit comments (NO invented keystore; real upload key required for
+  Play — steps in docs/DEPLOYMENT.md).
+- ABI splits arm64-v8a + x86_64, no universal APK; AAB via bundleRelease.
+- Adaptive icon (vector R2 monogram on black glass gradient) + round icon
+  wired in manifest; minSdk 26 so anydpi-v26 covers all installs.
+- Workflow builds debug APK + release APKs + release AAB in one run;
+  artifacts R2Pro-v1.2.0-apk and R2Pro-v1.2.0-aab (if-no-files-found: error).
+- Security pass: network_security_config blocks cleartext everywhere;
+  backup/data-extraction rules exclude r2pro_library.json (holds the
+  Keystore-encrypted refresh token); input validation on auth forms
+  (email format, password length), admin title editor (title/description
+  length, year/rating/popularity ranges, https-only asset URLs), plan
+  prices and promo codes; metadata panel already surfaces network errors.
+- Status: structure PASS (static). R8 release compile NOT TESTED until CI
+  runs assembleRelease/bundleRelease — riskiest step, keeps are conservative.
+  Play submission BLOCKED on real upload keystore + Play Console account.
+
+## Stage 8 — Launch preparation docs (this chunk, v1.2.0)
+- docs/DEPLOYMENT.md, ENV_CHECKLIST.md, PLAY_LISTING.md,
+  PRIVACY_POLICY.md (marked DRAFT, legal review required),
+  RELEASE_NOTES.md (v1.0.0–v1.2.0), SUPPORT_CHECKLIST.md.
+- Honest placeholders only ([SUPPORT EMAIL] etc.); no invented company
+  details, no claims about unconfigured services.
+- Status: PASS (docs written). Publishing BLOCKED on owner accounts +
+  legal review of the privacy policy.
+
+## Stage 9 — Membership & monetization (this chunk, v1.2.0)
+- Free/Premium/Ultimate plans with honest feature matrix (coming-soon
+  features labelled), Membership screen from Profile: current plan +
+  expiry state, upgrade/cancel flows, promo redemption, payment history
+  (honest empty state), clearly labelled preview-plan switcher for
+  entitlement testing (never presented as a purchase).
+- EntitlementManager: plan + expiry resolution (expired falls back to
+  Free), real quality-cap gate wired into Profile playback-quality picker
+  (Free 720p / Premium+ 1080p), download + watch-party entitlements
+  decided for Stages 11–12.
+- Razorpay structure: PaymentsConfig NOT CONFIGURED; CheckoutProvider
+  boundary returns setup explanation, never fake success;
+  backend create-order (server-side pricing + promo validation) and
+  razorpay-webhook (HMAC signature verification, idempotent plan grants)
+  Edge Functions; 002_membership.sql (plans/subscriptions/payments/
+  promo_codes/promo_redemptions + RLS; clients cannot write subscriptions
+  or payments).
+- Admin Plans tab (Super Admin via new MANAGE_PLANS permission): plan
+  prices + availability, promo code CRUD, redemption counts, payment
+  records. Promo redemption records locally and reserves the discount;
+  it never grants a plan by itself.
+- Status: structure + local entitlements PASS (static); charging BLOCKED /
+  NOT CONFIGURED — needs Razorpay account (KYC), key id in build config,
+  key secret + webhook secret in Edge Function secrets, webhook registered,
+  Razorpay Android SDK checkout behind CheckoutProvider, sandbox test pass.
+
+## Stage 10 — AI personalization & smart discovery (this chunk, v1.2.0)
+- Natural-language search parser (type/genre/mood/language/dub-sub/year/
+  top-rated/runtime/recency) with removable interpreted-filter chips,
+  typo-tolerant matching (edit distance) over titles/genres/cast, and
+  live suggestions. Works over the real catalog only.
+- RecommendationEngine: score-based (favorites, likes, recency-weighted
+  history, genre/type affinity, language, popularity, freshness);
+  not-interested always excluded; powers Recommended For You + new
+  Because You Watched home rail (admin-configurable section).
+- Like / Not Interested on Details and via long-press card action sheet
+  (Home, Explore grid, Search). Profile Smart Discovery controls:
+  personalization toggle, reset recommendation history, clear watch history.
+- Ask R2 catalog assistant sheet (Home/Search): recommend / similar-to /
+  NL search intents answered from the real catalog only, never invents
+  titles; server AI provider NOT CONFIGURED, local engine labelled active.
+- Admin Quality tab: metadata issue checks (description/cast/genres/
+  rating/year/episodes/licensed-without-asset/poster/duplicates) with
+  approve/dismiss review queue persisted per suggestion; human review
+  required, nothing auto-publishes.
+- Status: PASS (static) for local engine; server AI NOT CONFIGURED
+  (optional endpoint placeholder); on-device behavior NOT TESTED.
+
+## Verification (Stages 7–10 chunk)
+- Brace/paren/bracket balance 0 in all 14 Kotlin files (~9,180 lines).
+- Per-file Material icon import coverage checked (46 icons, all standard
+  material-icons-extended); zero unicode glyph/emoji icons (currency ₹ and
+  typographic punctuation only); duplicate imports removed.
+- Manifest: adaptive icon + round icon, PiP, INTERNET/ACCESS_NETWORK_STATE,
+  network security config, backup + data-extraction rules; all res XML
+  parses; workflow YAML parses with expected steps/artifacts.
+- No hardcoded keys (scan clean); no gradlew; version 1.2.0 / code 3.
+- Compilation NOT claimed — parent runs CI next (debug + R8 release + AAB).

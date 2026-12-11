@@ -2,10 +2,12 @@ package com.gyan.r2pro.ui
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,20 +271,28 @@ fun TitleArtwork(
     }
 }
 
-/** Premium poster card used in every rail and grid. */
+/** Premium poster card used in every rail and grid.
+ *  Long-press opens Like / Not Interested actions when [onLongClick] is set. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     item: TitleItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Int = 132
+    width: Int = 132,
+    onLongClick: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .width(width.dp)
             .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(
             modifier = Modifier
@@ -398,7 +408,8 @@ fun PosterRail(
     title: String,
     items: List<TitleItem>,
     onOpen: (TitleItem) -> Unit,
-    onSeeAll: (() -> Unit)? = null
+    onSeeAll: (() -> Unit)? = null,
+    onLongPress: ((TitleItem) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
     SectionHeader(title, onSeeAll = onSeeAll)
@@ -407,7 +418,11 @@ fun PosterRail(
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
     ) {
         items(items, key = { it.id }) { item ->
-            PosterCard(item, onClick = { onOpen(item) })
+            PosterCard(
+                item,
+                onClick = { onOpen(item) },
+                onLongClick = onLongPress?.let { handler -> { handler(item) } }
+            )
         }
     }
     Spacer(Modifier.height(26.dp))

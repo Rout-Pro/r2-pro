@@ -180,7 +180,8 @@ object EntitlementManager {
 
     /** Pure plan resolution used by AppState and JVM unit tests. */
     fun resolvePlan(planId: PlanId, planExpiresAt: Long, now: Long): PlanDefinition {
-        val expired = planExpiresAt in 1..now
+        // Negative expiry is corrupt state, not "never expires" (0 is that).
+        val expired = planExpiresAt < 0 || planExpiresAt in 1..now
         return Plans.definition(if (expired) PlanId.FREE else planId)
     }
 
@@ -191,15 +192,16 @@ object EntitlementManager {
         state.planSource == PlanSource.PREVIEW && state.planId != PlanId.FREE
 
     fun isExpired(planId: PlanId, planExpiresAt: Long, now: Long): Boolean =
-        planId != PlanId.FREE && planExpiresAt in 1..now
+        planId != PlanId.FREE && (planExpiresAt < 0 || planExpiresAt in 1..now)
 
     fun planExpired(state: AppState, now: Long = System.currentTimeMillis()): Boolean =
         isExpired(state.planId, state.planExpiresAt, now)
 
     /** Pure quality gate. Unknown labels are denied; only Auto bypasses. */
     fun canUseQuality(planId: PlanId, planExpiresAt: Long, quality: String, now: Long): Boolean {
-        if (quality == "Auto") return true
-        val rank = Plans.qualityRank(quality)
+        val normalized = quality.trim().lowercase()
+        if (normalized == "auto") return true
+        val rank = Plans.qualityRank(normalized)
         if (rank < 0) return false
         val cap = resolvePlan(planId, planExpiresAt, now).qualityCap
         return rank <= Plans.qualityRank(cap)
@@ -245,9 +247,12 @@ object EntitlementManager {
 
     /** Effective price after admin override and an applied promo discount. */
     fun priceFor(state: AppState, planId: PlanId): Int {
-        val base = state.planPriceOverrides[planId.name]
-            ?: Plans.definition(planId).defaultPriceInr
+        // Clamp corrupt/imported values and use Long math: a huge override
+        // previously overflowed Int and could wrap to a negative/free price.
+        val base = (state.planPriceOverrides[planId.name]
+            ?: Plans.definition(planId).defaultPriceInr).coerceIn(0, 100_000)
         val promo = state.appliedPromo?.takeIf { it.planId == planId } ?: return base
-        return (base * (100 - promo.percentOff) / 100).coerceAtLeast(0)
+        val percentOff = promo.percentOff.coerceIn(0, 90)
+        return (base.toLong() * (100 - percentOff) / 100).toInt().coerceAtLeast(0)
     }
 }

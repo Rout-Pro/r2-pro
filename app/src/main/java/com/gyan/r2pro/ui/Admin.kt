@@ -40,6 +40,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,73 +103,101 @@ fun AdminScreen(
     onOpen: (TitleItem) -> Unit
 ) {
     var tab by remember { mutableStateOf(AdminTab.OVERVIEW) }
+    // Defense in depth: child profiles must never reach admin actions,
+    // even if navigation somehow lands here.
+    val childProfile = state.profiles.isNotEmpty() && state.activeProfile.isChild
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
-    ) {
-        item {
-            Column(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
-                    Spacer(Modifier.width(12.dp))
-                    Icon(
-                        Icons.Filled.AdminPanelSettings, contentDescription = null,
-                        tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Admin Panel", color = R2.TextPrimary,
-                            fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
-                        )
-                        MetaText(
-                            "${state.adminRole.label} • Local preview mode",
-                            color = R2.TextMuted, size = 12
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                MetaText(
-                    "Changes save on this device and appear across Home, Explore, " +
-                        "Search and Details immediately. Server roles + RLS activate " +
-                        "when Supabase is configured (${BackendConfig.supabaseStatus}).",
-                    size = 12
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
+                Spacer(Modifier.width(12.dp))
+                Icon(
+                    Icons.Filled.AdminPanelSettings, contentDescription = null,
+                    tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
                 )
-                Spacer(Modifier.height(16.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(AdminTab.values().toList()) { t ->
-                        GlassChip(t.label, tab == t, { tab = t })
-                    }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Admin Panel", color = R2.TextPrimary,
+                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                    )
+                    MetaText(
+                        "${state.adminRole.label} • Local preview mode",
+                        color = R2.TextMuted, size = 12
+                    )
                 }
-                Spacer(Modifier.height(20.dp))
             }
+            Spacer(Modifier.height(10.dp))
+            MetaText(
+                "Changes save on this device and appear across Home, Explore, " +
+                    "Search and Details immediately. Server roles + RLS activate " +
+                    "when Supabase is configured (${BackendConfig.supabaseStatus}).",
+                size = 12
+            )
+            Spacer(Modifier.height(16.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AdminTab.values().toList(), key = { it.name }) { t ->
+                    GlassChip(t.label, tab == t, { tab = t })
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
 
-        item {
-            if (!state.can(tab.permission)) {
+        when {
+            childProfile -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                EmptyState(
+                    "No permission",
+                    "Admin is not available on a child profile. Switch to " +
+                        "an adult profile to continue."
+                )
+            }
+            !state.can(tab.permission) -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 EmptyState(
                     "No permission",
                     "Role ${state.adminRole.label} cannot access ${tab.label}. " +
                         "Switch role in Profile to preview other permission sets."
                 )
-            } else {
+            }
+            // Titles gets its own LazyColumn: previously the whole tab was
+            // one LazyColumn item, so every title card + artwork composed
+            // at once and search typing recomposed all of them.
+            tab == AdminTab.TITLES -> Box(modifier = Modifier.weight(1f)) {
+                AdminTitles(state, onOpen)
+            }
+            tab == AdminTab.HOME -> Box(modifier = Modifier.weight(1f)) {
+                AdminHome(state)
+            }
+            else -> Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 when (tab) {
                     AdminTab.OVERVIEW -> AdminOverview(state)
-                    AdminTab.TITLES -> AdminTitles(state, onOpen)
                     AdminTab.GENRES -> AdminGenres(state)
-                    AdminTab.HOME -> AdminHome(state)
+                    AdminTab.HOME -> Unit // handled above
                     AdminTab.REPORTS -> AdminReports(state, onOpen)
                     AdminTab.PLANS -> AdminPlans(state)
                     AdminTab.QUALITY -> AdminQuality(state, onOpen)
                     AdminTab.ERRORS -> AdminErrors(state)
                     AdminTab.SYSTEM -> AdminSystem(state)
                     AdminTab.CONTROL -> AdminControlCenter(state)
+                    AdminTab.TITLES -> Unit // handled above
                 }
+                Spacer(Modifier.height(120.dp))
             }
         }
     }
@@ -186,19 +217,32 @@ private fun StatCard(label: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun AdminOverview(state: AppState) {
     val titles = state.catalogTitles
+    // Count once per catalog change instead of ~15 full scans per recomposition.
+    val counts = remember(titles) {
+        listOf(
+            titles.count { it.published },
+            titles.count { !it.published },
+            titles.count { it.type == ContentType.MOVIE },
+            titles.count { it.type == ContentType.ANIME },
+            titles.count { it.type == ContentType.SERIES }
+        )
+    }
+    val availabilityCounts = remember(titles) {
+        Availability.values().associateWith { a -> titles.count { it.availability == a } }
+    }
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         MetaText("Local platform stats — real numbers from this device only.", size = 12)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StatCard("Total titles", titles.size.toString(), Modifier.weight(1f))
-            StatCard("Published", titles.count { it.published }.toString(), Modifier.weight(1f))
-            StatCard("Unpublished", titles.count { !it.published }.toString(), Modifier.weight(1f))
+            StatCard("Published", counts[0].toString(), Modifier.weight(1f))
+            StatCard("Unpublished", counts[1].toString(), Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Movies", titles.count { it.type == ContentType.MOVIE }.toString(), Modifier.weight(1f))
-            StatCard("Anime", titles.count { it.type == ContentType.ANIME }.toString(), Modifier.weight(1f))
-            StatCard("Series", titles.count { it.type == ContentType.SERIES }.toString(), Modifier.weight(1f))
+            StatCard("Movies", counts[2].toString(), Modifier.weight(1f))
+            StatCard("Anime", counts[3].toString(), Modifier.weight(1f))
+            StatCard("Series", counts[4].toString(), Modifier.weight(1f))
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -228,7 +272,7 @@ private fun AdminOverview(state: AppState) {
                         AvailabilityBadge(availability)
                         Spacer(Modifier.weight(1f))
                         Text(
-                            titles.count { it.availability == availability }.toString(),
+                            (availabilityCounts[availability] ?: 0).toString(),
                             color = R2.TextPrimary, fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -248,25 +292,35 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
     var deleteTarget by remember { mutableStateOf<TitleItem?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    val results = state.catalogTitles.filter {
-        query.isBlank() || it.title.contains(query, ignoreCase = true) ||
-            it.type.label.contains(query, ignoreCase = true)
-    }
-
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        GlassTextField(query, { query = it }, "Search titles", Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        GlassButton(
-            text = "Add Title", icon = Icons.Filled.Add, filled = true,
-            onClick = { creating = true }, modifier = Modifier.fillMaxWidth()
-        )
-        message?.let {
-            Spacer(Modifier.height(10.dp))
-            Text(it, color = R2.TextSecondary, fontSize = 13.sp)
+    val results = remember(query, state.catalogTitles) {
+        state.catalogTitles.filter {
+            query.isBlank() || it.title.contains(query, ignoreCase = true) ||
+                it.type.label.contains(query, ignoreCase = true)
         }
-        Spacer(Modifier.height(16.dp))
+    }
+    // setFeatured() requires MANAGE_HOME in the data layer; hide the toggle
+    // for roles without it instead of showing a button that does nothing.
+    val canFeature = state.can(Permission.MANAGE_HOME)
 
-        results.forEach { item ->
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, bottom = 120.dp)
+    ) {
+        item {
+            GlassTextField(query, { query = it.take(80) }, "Search titles", Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            GlassButton(
+                text = "Add Title", icon = Icons.Filled.Add, filled = true,
+                onClick = { creating = true }, modifier = Modifier.fillMaxWidth()
+            )
+            message?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, color = R2.TextSecondary, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+
+        items(results, key = { it.id }) { item ->
             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -276,7 +330,7 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
                         modifier = Modifier
                             .width(52.dp)
                             .aspectRatio(2f / 3f)
-                            .clickable { onOpen(item) }
+                            .clickable(role = Role.Button) { onOpen(item) }
                     ) {
                         TitleArtwork(item, modifier = Modifier.fillMaxSize(), showTitle = false, cornerRadius = 10)
                     }
@@ -298,13 +352,15 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Row {
-                            GlassIconButton(
-                                icon = if (item.featured) Icons.Filled.Star else Icons.Filled.StarBorder,
-                                contentDescription = "Toggle featured",
-                                onClick = { state.setFeatured(item.id, !item.featured) },
-                                size = 38.dp, iconSize = 19.dp, filled = item.featured
-                            )
-                            Spacer(Modifier.width(6.dp))
+                            if (canFeature) {
+                                GlassIconButton(
+                                    icon = if (item.featured) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                    contentDescription = "Toggle featured ${item.title}",
+                                    onClick = { state.setFeatured(item.id, !item.featured) },
+                                    size = 38.dp, iconSize = 19.dp, filled = item.featured
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
                             GlassIconButton(
                                 icon = Icons.Filled.Edit,
                                 contentDescription = "Edit ${item.title}",
@@ -341,7 +397,17 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
             Spacer(Modifier.height(10.dp))
         }
         if (results.isEmpty()) {
-            EmptyState("No titles match", "Try another search, or add a new title.")
+            item {
+                EmptyState("No titles match", "Try another search, or add a new title.")
+            }
+        }
+        // Repeat the result message at the end of the list: deleting a
+        // title far down used to report at the top, off-screen.
+        message?.let { msg ->
+            item {
+                Spacer(Modifier.height(6.dp))
+                Text(msg, color = R2.TextSecondary, fontSize = 13.sp)
+            }
         }
     }
 
@@ -395,9 +461,14 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
 private fun AdminGenres(state: AppState) {
     var newGenre by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    var removeTarget by remember { mutableStateOf<String?>(null) }
+    // One pass over the catalog instead of a full scan per genre row.
+    val genreCounts = remember(state.catalogTitles) {
+        state.catalogTitles.flatMap { it.genres }.groupingBy { it }.eachCount()
+    }
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            GlassTextField(newGenre, { newGenre = it }, "New genre", Modifier.weight(1f))
+            GlassTextField(newGenre, { newGenre = it.take(40) }, "New genre", Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))
             GlassButton(
                 text = "Add", icon = Icons.Filled.Add, filled = true,
@@ -421,14 +492,14 @@ private fun AdminGenres(state: AppState) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(genre, color = R2.TextPrimary, fontWeight = FontWeight.SemiBold)
                         MetaText(
-                            "${state.catalogTitles.count { genre in it.genres }} titles",
+                            "${genreCounts[genre] ?: 0} titles",
                             color = R2.TextMuted, size = 11
                         )
                     }
                     GlassIconButton(
                         icon = Icons.Filled.Delete,
                         contentDescription = "Remove genre $genre",
-                        onClick = { state.removeGenre(genre) },
+                        onClick = { removeTarget = genre },
                         size = 38.dp, iconSize = 19.dp
                     )
                 }
@@ -436,16 +507,59 @@ private fun AdminGenres(state: AppState) {
             Spacer(Modifier.height(10.dp))
         }
     }
+    removeTarget?.let { genre ->
+        Dialog(onDismissRequest = { removeTarget = null }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Remove genre \"$genre\"?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText(
+                        "${genreCounts[genre] ?: 0} title(s) use this genre. " +
+                            "They keep the genre tag; it only leaves the genre list."
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Remove", filled = true,
+                            onClick = {
+                                state.removeGenre(genre)
+                                message = "Genre \"$genre\" removed."
+                                removeTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { removeTarget = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AdminHome(state: AppState) {
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Text("Home sections", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        MetaText("Toggle and reorder the rails shown on Home. Continue Watching always shows when progress exists.")
-        Spacer(Modifier.height(14.dp))
-        state.homeSectionOrder.forEach { section ->
+    val featuredCandidates = remember(state.catalogTitles) {
+        state.publishedTitles.sortedByDescending { it.popularity }
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, bottom = 120.dp)
+    ) {
+        item {
+            Text("Home sections", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            MetaText("Toggle and reorder the rails shown on Home. Continue Watching always shows when progress exists.")
+            Spacer(Modifier.height(14.dp))
+        }
+        items(state.homeSectionOrder, key = { it.name }) { section ->
+            val index = state.homeSectionOrder.indexOf(section)
             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -456,15 +570,17 @@ private fun AdminHome(state: AppState) {
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                     )
                     GlassIconButton(
-                        Icons.Filled.ArrowUpward, "Move up",
+                        Icons.Filled.ArrowUpward, "Move ${section.label} up",
                         onClick = { state.moveHomeSection(section, true) },
-                        size = 36.dp, iconSize = 18.dp
+                        size = 36.dp, iconSize = 18.dp,
+                        enabled = index > 0
                     )
                     Spacer(Modifier.width(6.dp))
                     GlassIconButton(
-                        Icons.Filled.ArrowDownward, "Move down",
+                        Icons.Filled.ArrowDownward, "Move ${section.label} down",
                         onClick = { state.moveHomeSection(section, false) },
-                        size = 36.dp, iconSize = 18.dp
+                        size = 36.dp, iconSize = 18.dp,
+                        enabled = index < state.homeSectionOrder.lastIndex
                     )
                     Spacer(Modifier.width(8.dp))
                     Switch(
@@ -482,12 +598,14 @@ private fun AdminHome(state: AppState) {
             }
             Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Featured / banner titles", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        MetaText("Featured titles lead the Home hero panel. With none flagged, top popularity is used.")
-        Spacer(Modifier.height(14.dp))
-        state.publishedTitles.sortedByDescending { it.popularity }.forEach { item ->
+        item {
+            Spacer(Modifier.height(16.dp))
+            Text("Featured / banner titles", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            MetaText("Featured titles lead the Home hero panel. With none flagged, top popularity is used.")
+            Spacer(Modifier.height(14.dp))
+        }
+        items(featuredCandidates, key = { it.id }) { item ->
             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -560,6 +678,7 @@ private fun AdminReports(state: AppState, onOpen: (TitleItem) -> Unit) {
 @Composable
 private fun AdminErrors(state: AppState) {
     val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    var confirmClear by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         if (state.playbackErrors.isEmpty()) {
             EmptyState(
@@ -569,7 +688,7 @@ private fun AdminErrors(state: AppState) {
         } else {
             GlassButton(
                 text = "Clear Error Log", icon = Icons.Filled.Delete,
-                onClick = { state.clearPlaybackErrors() },
+                onClick = { confirmClear = true },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(16.dp))
@@ -594,18 +713,66 @@ private fun AdminErrors(state: AppState) {
             }
         }
     }
+
+    if (confirmClear) {
+        Dialog(onDismissRequest = { confirmClear = false }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Clear playback error log?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("${state.playbackErrors.size} recorded error(s) will be removed from this device.")
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Clear", filled = true,
+                            onClick = {
+                                state.clearPlaybackErrors()
+                                confirmClear = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { confirmClear = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AdminSystem(state: AppState) {
     var confirmReset by remember { mutableStateOf(false) }
-    val storageMb = state.storageBytes() / (1024.0 * 1024.0)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // storageBytes() walks the whole files dir; it ran on every recomposition.
+    val storageMb = remember(state.catalogTitles, state.downloads.size) {
+        state.storageBytes() / (1024.0 * 1024.0)
+    }
+    // Read the real installed version instead of a hardcoded string that
+    // goes stale on the next release.
+    val appVersion = remember {
+        runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val code = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                info.longVersionCode
+            } else {
+                info.versionCode.toLong()
+            }
+            "${info.versionName} ($code)"
+        }.getOrDefault("Unknown")
+    }
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("System health (real local checks)", color = R2.TextPrimary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
-                HealthRow("App version", "2.0.0 (5)")
+                HealthRow("App version", appVersion)
                 HealthRow("Local storage used", String.format(Locale.US, "%.2f MB", storageMb))
                 HealthRow("Catalog titles", state.catalogTitles.size.toString())
                 HealthRow("Supabase backend", BackendConfig.supabaseStatus)
@@ -626,6 +793,9 @@ private fun AdminSystem(state: AppState) {
         GlassButton(
             text = "Reset Catalog to Bundled Originals",
             icon = Icons.Filled.Close,
+            // resetCatalogToBundled() requires MANAGE_CONTENT in the data
+            // layer; disable instead of silently doing nothing.
+            enabled = state.can(Permission.MANAGE_CONTENT),
             onClick = { confirmReset = true },
             modifier = Modifier.fillMaxWidth()
         )
@@ -691,6 +861,15 @@ private fun AdminControlCenter(state: AppState) {
     var showImport by remember { mutableStateOf(false) }
     var importNotice by remember { mutableStateOf<String?>(null) }
     var jobNotice by remember { mutableStateOf<String?>(null) }
+    var bannerNotice by remember { mutableStateOf<String?>(null) }
+    var confirmClearAudit by remember { mutableStateOf(false) }
+    // File-system walks, remembered instead of running per recomposition.
+    val downloadStorage = remember(state.downloads.size, state.downloads.count { it.status.name == "COMPLETED" }) {
+        state.downloadEngine.storageBytes()
+    }
+    val localStorageMb = remember(state.catalogTitles, state.downloads.size) {
+        state.storageBytes() / (1024.0 * 1024.0)
+    }
 
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         Text(
@@ -725,7 +904,7 @@ private fun AdminControlCenter(state: AppState) {
                 HealthRow(
                     "Downloads",
                     "${state.downloadEngine.records.count { it.status.name == "COMPLETED" }} " +
-                        "completed • ${formatBytes(state.downloadEngine.storageBytes())}"
+                        "completed • ${formatBytes(downloadStorage)}"
                 )
                 HealthRow("Playback errors", state.playbackErrors.size.toString())
                 HealthRow("Open reports", state.reports.count { !it.resolved }.toString())
@@ -735,9 +914,7 @@ private fun AdminControlCenter(state: AppState) {
                 )
                 HealthRow(
                     "Local storage",
-                    String.format(
-                        Locale.US, "%.2f MB", state.storageBytes() / (1024.0 * 1024.0)
-                    )
+                    String.format(Locale.US, "%.2f MB", localStorageMb)
                 )
             }
         }
@@ -798,7 +975,15 @@ private fun AdminControlCenter(state: AppState) {
                     }
                     Switch(
                         checked = state.maintenanceBannerOn,
-                        onCheckedChange = { state.setMaintenanceBanner(state.maintenanceBanner, it) },
+                        onCheckedChange = { on ->
+                            // Turning on with an empty message silently
+                            // snapped back off in the data layer.
+                            if (on && bannerDraft.isBlank()) {
+                                bannerNotice = "Type a banner message first, then save it."
+                            } else {
+                                bannerNotice = state.setMaintenanceBanner(bannerDraft, on)
+                            }
+                        },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = R2.OnAccent,
                             checkedTrackColor = R2.Accent,
@@ -811,16 +996,24 @@ private fun AdminControlCenter(state: AppState) {
                 Spacer(Modifier.height(12.dp))
                 GlassTextField(
                     value = bannerDraft,
-                    onValueChange = { bannerDraft = it },
+                    onValueChange = { bannerDraft = it.take(200) },
                     label = "Banner message, e.g. New anime drops Friday"
                 )
                 Spacer(Modifier.height(10.dp))
                 GlassButton(
                     text = "Save Banner Message",
                     icon = Icons.Filled.Check,
-                    onClick = { state.setMaintenanceBanner(bannerDraft, state.maintenanceBannerOn) },
+                    onClick = {
+                        bannerNotice = state.setMaintenanceBanner(
+                            bannerDraft, state.maintenanceBannerOn
+                        ) ?: "Banner message saved."
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
+                bannerNotice?.let { notice ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(notice, color = R2.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -890,7 +1083,12 @@ private fun AdminControlCenter(state: AppState) {
                 }
                 jobNotice?.let { notice ->
                     Text(
-                        notice, color = Color(0xFF9AE6B4),
+                        notice,
+                        // Only PASS results are green; problems were
+                        // previously shown in success green too.
+                        color = if (notice.startsWith("PASS")) {
+                            Color(0xFF9AE6B4)
+                        } else Color(0xFFFFD479),
                         fontSize = 12.sp, lineHeight = 17.sp
                     )
                 }
@@ -917,11 +1115,16 @@ private fun AdminControlCenter(state: AppState) {
                         text = "Export Backup",
                         icon = Icons.Filled.Share,
                         onClick = {
-                            shareText(
+                            val shared = shareText(
                                 context,
                                 "R2 PRO backup",
                                 state.exportBackupJson()
                             )
+                            if (!shared) {
+                                importNotice = "Export failed: no app could " +
+                                    "receive the backup (it may be too large " +
+                                    "for the share sheet)."
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -956,7 +1159,7 @@ private fun AdminControlCenter(state: AppState) {
                         GlassButton(
                             text = "Clear",
                             icon = Icons.Filled.Delete,
-                            onClick = { state.clearAuditLog() }
+                            onClick = { confirmClearAudit = true }
                         )
                     }
                 }
@@ -985,14 +1188,51 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(20.dp))
     }
 
+    if (confirmClearAudit) {
+        Dialog(onDismissRequest = { confirmClearAudit = false }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Clear audit log?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("Recorded admin actions on this device will be removed.")
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Clear", filled = true,
+                            onClick = {
+                                state.clearAuditLog()
+                                confirmClearAudit = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { confirmClearAudit = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showImport) {
         var importText by remember { mutableStateOf("") }
+        var importError by remember { mutableStateOf<String?>(null) }
+        var confirming by remember { mutableStateOf(false) }
         Dialog(onDismissRequest = { showImport = false }) {
             GlassCard(
                 cornerRadius = 26.dp, strong = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(20.dp)
+                ) {
                     Text(
                         "Import Backup", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -1005,22 +1245,58 @@ private fun AdminControlCenter(state: AppState) {
                     Spacer(Modifier.height(14.dp))
                     GlassTextField(
                         value = importText,
-                        onValueChange = { importText = it },
+                        onValueChange = {
+                            importText = it
+                            confirming = false
+                            importError = null
+                        },
                         label = "Paste backup JSON",
                         singleLine = false
                     )
+                    importError?.let { error ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(error, color = Color(0xFFFF9E9E), fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                    if (confirming) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "This replaces ALL local R2 PRO data on this " +
+                                "device. Tap \"Replace Data\" to confirm.",
+                            color = Color(0xFFFFD479), fontSize = 13.sp, lineHeight = 18.sp
+                        )
+                    }
                     Spacer(Modifier.height(16.dp))
-                    GlassButton(
-                        text = "Validate & Restore",
-                        icon = Icons.Filled.Check,
-                        filled = true,
-                        onClick = {
-                            importNotice = state.importBackupJson(importText)
-                                ?: "Backup restored successfully."
-                            showImport = false
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = if (confirming) "Replace Data" else "Validate & Restore",
+                            icon = Icons.Filled.Check,
+                            filled = true,
+                            enabled = importText.isNotBlank(),
+                            onClick = {
+                                if (!confirming) {
+                                    confirming = true
+                                } else {
+                                    // Keep the dialog (and the pasted text)
+                                    // open on failure so the user can fix
+                                    // it instead of re-pasting everything.
+                                    val error = state.importBackupJson(importText)
+                                    if (error == null) {
+                                        importNotice = "Backup restored successfully."
+                                        showImport = false
+                                    } else {
+                                        importError = error
+                                        confirming = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { showImport = false },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -1057,6 +1333,14 @@ private fun TitleEditorDialog(
     var dubbed by remember { mutableStateOf(existing?.dubbed ?: false) }
     var subbed by remember { mutableStateOf(existing?.subbed ?: false) }
     var episodes by remember { mutableStateOf(existing?.episodes ?: emptyList()) }
+    // Stable per-row keys so episode text fields keep their own state when
+    // rows are added/deleted (index-keyed state shifted onto the wrong row).
+    var episodeKeys by remember {
+        mutableStateOf((existing?.episodes ?: emptyList()).indices.map { it.toLong() })
+    }
+    var nextEpisodeKey by remember {
+        mutableLongStateOf((existing?.episodes?.size ?: 0).toLong())
+    }
     var error by remember { mutableStateOf<String?>(null) }
 
     Dialog(
@@ -1082,10 +1366,10 @@ private fun TitleEditorDialog(
                 }
                 Spacer(Modifier.height(16.dp))
 
-                GlassTextField(title, { title = it }, "Title", Modifier.fillMaxWidth())
+                GlassTextField(title, { title = it.take(120) }, "Title", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 GlassTextField(
-                    description, { description = it }, "Description",
+                    description, { description = it.take(2000) }, "Description",
                     Modifier.fillMaxWidth(), singleLine = false
                 )
                 Spacer(Modifier.height(14.dp))
@@ -1098,24 +1382,24 @@ private fun TitleEditorDialog(
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassTextField(year, { year = it }, "Year", Modifier.weight(1f), keyboardType = KeyboardType.Number)
-                    GlassTextField(rating, { rating = it }, "Rating", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
-                    GlassTextField(popularity, { popularity = it }, "Popularity", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    GlassTextField(year, { year = it.filter { c -> c.isDigit() }.take(4) }, "Year", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    GlassTextField(rating, { v -> rating = v.filter { c -> c.isDigit() || c == '.' }.take(4) }, "Rating", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                    GlassTextField(popularity, { popularity = it.filter { c -> c.isDigit() }.take(3) }, "Popularity", Modifier.weight(1f), keyboardType = KeyboardType.Number)
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (type == ContentType.MOVIE) {
-                        GlassTextField(runtime, { runtime = it }, "Runtime (min)", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                        GlassTextField(runtime, { runtime = it.filter { c -> c.isDigit() }.take(4) }, "Runtime (min)", Modifier.weight(1f), keyboardType = KeyboardType.Number)
                     } else {
-                        GlassTextField(seasons, { seasons = it }, "Seasons", Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                        GlassTextField(seasons, { seasons = it.filter { c -> c.isDigit() }.take(3) }, "Seasons", Modifier.weight(1f), keyboardType = KeyboardType.Number)
                     }
-                    GlassTextField(language, { language = it }, "Language", Modifier.weight(1f))
-                    GlassTextField(ageRating, { ageRating = it }, "Age rating", Modifier.weight(1f))
+                    GlassTextField(language, { language = it.take(40) }, "Language", Modifier.weight(1f))
+                    GlassTextField(ageRating, { ageRating = it.take(4) }, "Age rating", Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
-                GlassTextField(genresCsv, { genresCsv = it }, "Genres (comma separated)", Modifier.fillMaxWidth())
+                GlassTextField(genresCsv, { genresCsv = it.take(500) }, "Genres (comma separated)", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
-                GlassTextField(castCsv, { castCsv = it }, "Cast (comma separated)", Modifier.fillMaxWidth())
+                GlassTextField(castCsv, { castCsv = it.take(1000) }, "Cast (comma separated)", Modifier.fillMaxWidth())
                 Spacer(Modifier.height(14.dp))
                 MetaText("Availability", color = R2.TextMuted, size = 11)
                 Spacer(Modifier.height(6.dp))
@@ -1126,7 +1410,7 @@ private fun TitleEditorDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 GlassTextField(
-                    videoAssetUrl, { videoAssetUrl = it },
+                    videoAssetUrl, { videoAssetUrl = it.trim().take(500) },
                     "Licensed video asset URL / reference", Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
@@ -1154,11 +1438,13 @@ private fun TitleEditorDialog(
                             text = "Add Episode", icon = Icons.Filled.Add,
                             onClick = {
                                 val nextNumber = (episodes.maxOfOrNull { it.number } ?: 0) + 1
+                                episodeKeys = episodeKeys + nextEpisodeKey
+                                nextEpisodeKey++
                                 episodes = episodes + Episode(
                                     number = nextNumber,
                                     title = "Episode $nextNumber",
                                     durationMin = 24,
-                                    audioLanguages = listOf(language),
+                                    audioLanguages = listOf(language.trim().ifBlank { "English" }),
                                     subtitles = listOf("English"),
                                     season = 1,
                                     introStartSec = 5,
@@ -1169,72 +1455,19 @@ private fun TitleEditorDialog(
                     }
                     Spacer(Modifier.height(10.dp))
                     episodes.forEachIndexed { index, ep ->
-                        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    MetaText(
-                                        "S${ep.season} E${ep.number}",
-                                        color = R2.TextPrimary, size = 12
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    GlassIconButton(
-                                        Icons.Filled.Delete, "Delete episode",
-                                        onClick = {
-                                            episodes = episodes.filterIndexed { i, _ -> i != index }
-                                        },
-                                        size = 36.dp, iconSize = 18.dp
-                                    )
+                        key(episodeKeys.getOrElse(index) { index.toLong() }) {
+                            EpisodeEditorRow(
+                                episode = ep,
+                                onChange = { updated ->
+                                    episodes = episodes.mapIndexed { i, e ->
+                                        if (i == index) updated else e
+                                    }
+                                },
+                                onDelete = {
+                                    episodes = episodes.filterIndexed { i, _ -> i != index }
+                                    episodeKeys = episodeKeys.filterIndexed { i, _ -> i != index }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                GlassTextField(
-                                    ep.title,
-                                    { v ->
-                                        episodes = episodes.mapIndexed { i, e ->
-                                            if (i == index) e.copy(title = v) else e
-                                        }
-                                    },
-                                    "Episode title", Modifier.fillMaxWidth()
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    GlassTextField(
-                                        ep.season.toString(),
-                                        { v ->
-                                            episodes = episodes.mapIndexed { i, e ->
-                                                if (i == index) e.copy(season = v.toIntOrNull() ?: e.season) else e
-                                            }
-                                        },
-                                        "Season", Modifier.weight(1f), keyboardType = KeyboardType.Number
-                                    )
-                                    GlassTextField(
-                                        ep.number.toString(),
-                                        { v ->
-                                            episodes = episodes.mapIndexed { i, e ->
-                                                if (i == index) e.copy(number = v.toIntOrNull() ?: e.number) else e
-                                            }
-                                        },
-                                        "Number", Modifier.weight(1f), keyboardType = KeyboardType.Number
-                                    )
-                                    GlassTextField(
-                                        ep.durationMin.toString(),
-                                        { v ->
-                                            episodes = episodes.mapIndexed { i, e ->
-                                                if (i == index) e.copy(durationMin = v.toIntOrNull() ?: e.durationMin) else e
-                                            }
-                                        },
-                                        "Minutes", Modifier.weight(1f), keyboardType = KeyboardType.Number
-                                    )
-                                    GlassTextField(
-                                        ep.introEndSec?.toString() ?: "",
-                                        { v ->
-                                            episodes = episodes.mapIndexed { i, e ->
-                                                if (i == index) e.copy(introEndSec = v.toIntOrNull()) else e
-                                            }
-                                        },
-                                        "Intro ends (s)", Modifier.weight(1f), keyboardType = KeyboardType.Number
-                                    )
-                                }
-                            }
+                            )
                         }
                         Spacer(Modifier.height(10.dp))
                     }
@@ -1249,41 +1482,139 @@ private fun TitleEditorDialog(
                     GlassButton(
                         text = "Save Title", icon = Icons.Filled.Check, filled = true,
                         onClick = {
-                            val slug = title.lowercase()
+                            // Validate here instead of silently substituting
+                            // defaults (bad year became 2025, bad rating
+                            // became 0.0, "NaN" rating passed the data
+                            // layer's range check and corrupted the entry,
+                            // and a duplicate name silently overwrote the
+                            // existing title with the same slug id).
+                            val slug = title.lowercase(Locale.ROOT)
                                 .replace(Regex("[^a-z0-9]+"), "-").trim('-')
-                            val id = existing?.id ?: slug.ifBlank { "title-${System.currentTimeMillis()}" }
-                            val item = TitleItem(
-                                id = id,
-                                type = type,
-                                title = title.trim(),
-                                description = description.trim(),
-                                year = year.toIntOrNull() ?: 2025,
-                                genres = genresCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                                    .ifEmpty { listOf("Drama") },
-                                rating = rating.toDoubleOrNull()?.coerceIn(0.0, 10.0) ?: 0.0,
-                                runtimeMin = if (type == ContentType.MOVIE) runtime.toIntOrNull() else null,
-                                seasons = if (type == ContentType.MOVIE) 0 else seasons.toIntOrNull() ?: 1,
-                                episodes = if (type == ContentType.MOVIE) emptyList() else episodes,
-                                language = language.trim().ifBlank { "English" },
-                                ageRating = ageRating.trim().ifBlank { "13+" },
-                                cast = castCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                                popularity = popularity.toIntOrNull()?.coerceIn(0, 100) ?: 50,
-                                addedDaysAgo = existing?.addedDaysAgo ?: 0,
-                                dubbed = dubbed,
-                                subbed = subbed,
-                                availability = availability,
-                                videoAssetUrl = videoAssetUrl.trim().takeIf { it.isNotEmpty() },
-                                published = published,
-                                featured = featured,
-                                posterUrl = existing?.posterUrl,
-                                backdropUrl = existing?.backdropUrl,
-                                metadataSource = existing?.metadataSource ?: "R2 PRO Original",
-                                externalId = existing?.externalId,
-                                artSeed = existing?.artSeed ?: (id.hashCode() and 0x7fffffff) % 997
-                            )
-                            val result = state.upsertTitle(item)
-                            if (result != null) error = result
-                            else onSaved(if (existing == null) "Title added" else "Title saved")
+                            val id = existing?.id
+                                ?: slug.ifBlank { "title-${System.currentTimeMillis()}" }
+                            val parsedYear = year.toIntOrNull()
+                            val parsedRating = rating.toDoubleOrNull()
+                            val parsedPopularity = popularity.toIntOrNull()
+                            val parsedRuntime = runtime.toIntOrNull()
+                            val parsedSeasons = seasons.toIntOrNull()
+                            val genreList = genresCsv.split(",")
+                                .map { it.trim() }.filter { it.isNotEmpty() }
+                                .distinctBy { it.lowercase(Locale.ROOT) }
+                            val castList = castCsv.split(",")
+                                .map { it.trim() }.filter { it.isNotEmpty() }
+                                .distinctBy { it.lowercase(Locale.ROOT) }
+                            val ageMatch = Regex("^(\\d{1,2})\\+$")
+                                .matchEntire(ageRating.trim())
+                            val duplicateEpisode = episodes
+                                .groupBy { it.season to it.number }
+                                .any { it.value.size > 1 }
+                            error = when {
+                                title.isBlank() -> "Title is required."
+                                existing == null &&
+                                    state.catalogTitles.any { it.id == id } ->
+                                    "A title with this name already exists " +
+                                        "(id \"$id\"). Edit that title instead " +
+                                        "of creating a duplicate."
+                                parsedYear == null || parsedYear !in 1900..2100 ->
+                                    "Year must be between 1900 and 2100."
+                                parsedRating == null || !parsedRating.isFinite() ||
+                                    parsedRating !in 0.0..10.0 ->
+                                    "Rating must be a number between 0 and 10."
+                                parsedPopularity == null ||
+                                    parsedPopularity !in 0..100 ->
+                                    "Popularity must be between 0 and 100."
+                                type == ContentType.MOVIE &&
+                                    (parsedRuntime == null ||
+                                        parsedRuntime !in 1..1000) ->
+                                    "Runtime (minutes) is required for a movie " +
+                                        "and must be 1-1000."
+                                type != ContentType.MOVIE &&
+                                    (parsedSeasons == null ||
+                                        parsedSeasons !in 1..100) ->
+                                    "Seasons must be between 1 and 100."
+                                type != ContentType.MOVIE && episodes.isEmpty() ->
+                                    "Add at least one episode for a series/anime."
+                                episodes.any { it.title.isBlank() } ->
+                                    "Every episode needs a title."
+                                episodes.any {
+                                    it.season !in 1..100 ||
+                                        it.number !in 1..10000 ||
+                                        it.durationMin !in 1..1000
+                                } ->
+                                    "Episode season (1-100), number and " +
+                                        "duration (1-1000 min) must be valid."
+                                episodes.any {
+                                    val intro = it.introEndSec
+                                    intro != null &&
+                                        (intro < 0 || intro > it.durationMin * 60)
+                                } ->
+                                    "Intro end must be within the episode duration."
+                                duplicateEpisode ->
+                                    "Two episodes share the same season + number."
+                                genreList.isEmpty() ->
+                                    "At least one genre is required."
+                                genreList.size > 10 || genreList.any { it.length > 40 } ->
+                                    "Use at most 10 genres, each 40 characters or less."
+                                castList.size > 20 || castList.any { it.length > 60 } ->
+                                    "Use at most 20 cast names, each 60 characters or less."
+                                ageMatch == null ||
+                                    ageMatch.groupValues[1].toInt() !in 0..21 ->
+                                    "Age rating must look like 7+, 13+, 16+ or 18+ " +
+                                    "(a free-text value would bypass parental age caps)."
+                                videoAssetUrl.isNotBlank() &&
+                                    (!videoAssetUrl.startsWith("https://") ||
+                                        videoAssetUrl.any { it.isWhitespace() }) ->
+                                    "Video asset URL must be a valid https:// URL."
+                                else -> null
+                            }
+                            if (error == null) {
+                                val item = TitleItem(
+                                    id = id,
+                                    type = type,
+                                    title = title.trim(),
+                                    description = description.trim(),
+                                    year = parsedYear!!,
+                                    genres = genreList,
+                                    rating = parsedRating!!,
+                                    runtimeMin = if (type == ContentType.MOVIE) {
+                                        parsedRuntime
+                                    } else null,
+                                    seasons = if (type == ContentType.MOVIE) {
+                                        0
+                                    } else parsedSeasons!!,
+                                    episodes = if (type == ContentType.MOVIE) {
+                                        emptyList()
+                                    } else episodes.map {
+                                        it.copy(title = it.title.trim())
+                                    },
+                                    language = language.trim().ifBlank { "English" },
+                                    ageRating = ageRating.trim(),
+                                    cast = castList,
+                                    popularity = parsedPopularity!!,
+                                    addedDaysAgo = existing?.addedDaysAgo ?: 0,
+                                    dubbed = if (type == ContentType.ANIME) dubbed else false,
+                                    subbed = if (type == ContentType.ANIME) subbed else false,
+                                    availability = availability,
+                                    videoAssetUrl = videoAssetUrl.trim()
+                                        .takeIf { it.isNotEmpty() },
+                                    published = published,
+                                    featured = featured,
+                                    posterUrl = existing?.posterUrl,
+                                    backdropUrl = existing?.backdropUrl,
+                                    metadataSource = existing?.metadataSource
+                                        ?: "R2 PRO Original",
+                                    externalId = existing?.externalId,
+                                    artSeed = existing?.artSeed
+                                        ?: (id.hashCode() and 0x7fffffff) % 997,
+                                    regions = existing?.regions ?: listOf("GLOBAL"),
+                                    trailerUrl = existing?.trailerUrl
+                                )
+                                val result = state.upsertTitle(item)
+                                if (result != null) error = result
+                                else onSaved(
+                                    if (existing == null) "Title added" else "Title saved"
+                                )
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1292,6 +1623,85 @@ private fun TitleEditorDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+    }
+}
+
+
+/**
+ * One episode's editor fields. Numeric fields keep local text state:
+ * binding them straight to Int.toString() made clearing a field snap the
+ * old digit back, so retyping "2" over "1" produced "12".
+ */
+@Composable
+private fun EpisodeEditorRow(
+    episode: Episode,
+    onChange: (Episode) -> Unit,
+    onDelete: () -> Unit
+) {
+    var seasonText by remember { mutableStateOf(episode.season.toString()) }
+    var numberText by remember { mutableStateOf(episode.number.toString()) }
+    var durationText by remember { mutableStateOf(episode.durationMin.toString()) }
+    var introText by remember {
+        mutableStateOf(episode.introEndSec?.toString() ?: "")
+    }
+    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MetaText(
+                    "S${episode.season} E${episode.number}",
+                    color = R2.TextPrimary, size = 12
+                )
+                Spacer(Modifier.weight(1f))
+                GlassIconButton(
+                    Icons.Filled.Delete, "Delete episode ${episode.number}",
+                    onClick = onDelete,
+                    size = 36.dp, iconSize = 18.dp
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            GlassTextField(
+                episode.title,
+                { v -> onChange(episode.copy(title = v.take(120))) },
+                "Episode title", Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassTextField(
+                    seasonText,
+                    { v ->
+                        seasonText = v.filter { c -> c.isDigit() }.take(3)
+                        seasonText.toIntOrNull()?.let { onChange(episode.copy(season = it)) }
+                    },
+                    "Season", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                )
+                GlassTextField(
+                    numberText,
+                    { v ->
+                        numberText = v.filter { c -> c.isDigit() }.take(5)
+                        numberText.toIntOrNull()?.let { onChange(episode.copy(number = it)) }
+                    },
+                    "Number", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                )
+                GlassTextField(
+                    durationText,
+                    { v ->
+                        durationText = v.filter { c -> c.isDigit() }.take(4)
+                        durationText.toIntOrNull()?.let {
+                            onChange(episode.copy(durationMin = it))
+                        }
+                    },
+                    "Minutes", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                )
+                GlassTextField(
+                    introText,
+                    { v ->
+                        introText = v.filter { c -> c.isDigit() }.take(5)
+                        onChange(episode.copy(introEndSec = introText.toIntOrNull()))
+                    },
+                    "Intro ends (s)", Modifier.weight(1f), keyboardType = KeyboardType.Number
+                )
             }
         }
     }
@@ -1331,6 +1741,7 @@ private fun AdminPlans(state: AppState) {
     var promoPlan by remember { mutableStateOf(PlanId.PREMIUM) }
     var promoDays by remember { mutableStateOf("30") }
     var promoMax by remember { mutableStateOf("100") }
+    var deletePromoTarget by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.padding(horizontal = 20.dp)) {
         MetaText(
@@ -1368,7 +1779,11 @@ private fun AdminPlans(state: AppState) {
                                 color = R2.TextMuted, size = 11
                             )
                         }
-                        Switch(
+                        if (plan.id == PlanId.FREE) {
+                            // Disabling Free would leave non-paying users
+                            // with no plan at all; it is always on.
+                            MetaText("Always on", color = R2.TextMuted, size = 11)
+                        } else Switch(
                             checked = state.isPlanEnabled(plan.id),
                             onCheckedChange = { state.setPlanEnabled(plan.id, it) },
                             colors = SwitchDefaults.colors(
@@ -1398,8 +1813,9 @@ private fun AdminPlans(state: AppState) {
                                 icon = Icons.Filled.Check,
                                 onClick = {
                                     val price = priceText.toIntOrNull()
-                                    status = if (price == null) {
-                                        "Enter a valid price for ${plan.id.label}."
+                                    status = if (price == null || price <= 0) {
+                                        "Price for ${plan.id.label} must be at " +
+                                            "least ₹1 (0 would make a paid plan free)."
                                     } else {
                                         state.setPlanPrice(plan.id, price)
                                             ?: "${plan.id.label} price set to ₹$price/month."
@@ -1420,7 +1836,11 @@ private fun AdminPlans(state: AppState) {
             Column(modifier = Modifier.padding(16.dp)) {
                 GlassTextField(
                     value = promoCode,
-                    onValueChange = { promoCode = it.uppercase().take(24) },
+                    onValueChange = { v ->
+                        promoCode = v.uppercase(Locale.ROOT)
+                            .filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                            .take(24)
+                    },
                     label = "Code (e.g. LAUNCH20)",
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1460,6 +1880,17 @@ private fun AdminPlans(state: AppState) {
                         )
                     }
                 }
+                if (state.promoCodes.any {
+                        it.code == promoCode.trim().uppercase(Locale.ROOT)
+                    } && promoCode.isNotBlank()
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "This code already exists — creating it again " +
+                            "replaces its discount, expiry and max uses.",
+                        color = Color(0xFFFFD479), fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 GlassButton(
                     text = "Create Promo Code",
@@ -1470,9 +1901,14 @@ private fun AdminPlans(state: AppState) {
                         val days = promoDays.toIntOrNull()
                         val maxUses = promoMax.toIntOrNull()
                         status = when {
+                            promoCode.trim().length < 3 ->
+                                "Code must be 3-24 characters."
                             percent == null || days == null || maxUses == null ->
                                 "Percent, valid days and max uses must be numbers."
-                            days < 1 -> "Valid days must be at least 1."
+                            percent !in 1..90 -> "Percent off must be 1-90."
+                            days < 1 || days > 3650 ->
+                                "Valid days must be between 1 and 3650."
+                            maxUses < 1 -> "Max uses must be at least 1."
                             else -> state.upsertPromo(
                                 PromoCode(
                                     code = promoCode,
@@ -1482,7 +1918,7 @@ private fun AdminPlans(state: AppState) {
                                         days * 86_400_000L,
                                     maxRedemptions = maxUses
                                 )
-                            ) ?: "Promo code ${promoCode.trim().uppercase()} created."
+                            ) ?: "Promo code ${promoCode.trim().uppercase(Locale.ROOT)} created."
                         }
                         if (status?.endsWith("created.") == true) promoCode = ""
                     },
@@ -1521,7 +1957,7 @@ private fun AdminPlans(state: AppState) {
                         }
                         GlassIconButton(
                             Icons.Filled.Delete, "Delete ${promo.code}",
-                            onClick = { state.deletePromo(promo.code) },
+                            onClick = { deletePromoTarget = promo.code },
                             size = 38.dp, iconSize = 18.dp
                         )
                     }
@@ -1530,6 +1966,12 @@ private fun AdminPlans(state: AppState) {
             }
         }
 
+        // Repeat status here: the copy at the top is off-screen when
+        // creating/deleting promos further down the tab.
+        status?.let {
+            Spacer(Modifier.height(14.dp))
+            Text(it, color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+        }
         Spacer(Modifier.height(14.dp))
         Text("Payment Records", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
@@ -1565,6 +2007,38 @@ private fun AdminPlans(state: AppState) {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    deletePromoTarget?.let { code ->
+        Dialog(onDismissRequest = { deletePromoTarget = null }) {
+            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(22.dp)) {
+                    Text(
+                        "Delete promo code $code?", color = R2.TextPrimary,
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    MetaText("Users will no longer be able to redeem this code.")
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlassButton(
+                            text = "Delete", filled = true,
+                            onClick = {
+                                state.deletePromo(code)
+                                status = "Promo code $code deleted."
+                                deletePromoTarget = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassButton(
+                            text = "Cancel",
+                            onClick = { deletePromoTarget = null },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1620,18 +2094,21 @@ private fun AdminQuality(state: AppState, onOpen: (TitleItem) -> Unit) {
                         GlassButton(
                             text = "Approve",
                             icon = Icons.Filled.Check,
-                            onClick = { state.setSuggestionState(issue.suggestionId, "APPROVED") }
+                            onClick = { state.setSuggestionState(issue.suggestionId, "APPROVED") },
+                            modifier = Modifier.weight(1f)
                         )
                         GlassButton(
                             text = "Dismiss",
                             icon = Icons.Filled.Close,
-                            onClick = { state.setSuggestionState(issue.suggestionId, "DISMISSED") }
+                            onClick = { state.setSuggestionState(issue.suggestionId, "DISMISSED") },
+                            modifier = Modifier.weight(1f)
                         )
                         if (item != null) {
                             GlassButton(
                                 text = "Open",
                                 icon = Icons.Filled.Edit,
-                                onClick = { onOpen(item) }
+                                onClick = { onOpen(item) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }

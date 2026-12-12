@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -98,6 +99,8 @@ import kotlinx.coroutines.launch
 // HOME
 // ---------------------------------------------------------------------------
 
+private enum class HomeTab { EPISODES, SEASONS, MOVIES }
+
 @Composable
 fun HomeScreen(
     state: AppState,
@@ -113,9 +116,21 @@ fun HomeScreen(
     val titles = remember(
         state.catalogTitles, state.profiles, state.activeProfileId, state.region
     ) { state.visibleTitles }
-    val featuredPool = remember(titles) {
-        val flagged = titles.filter { it.featured }
-        (flagged + titles.sortedByDescending { it.popularity })
+
+    // Preview segmented tabs: Episodes = episodic titles, Seasons =
+    // multi-season episodic titles, Movies = films. Hero + rails follow.
+    var homeTab by rememberSaveable { mutableStateOf(HomeTab.EPISODES) }
+    val tabTitles = remember(titles, homeTab) {
+        when (homeTab) {
+            HomeTab.EPISODES -> titles.filter { it.isEpisodic }
+            HomeTab.SEASONS -> titles.filter { it.isEpisodic && it.seasons >= 2 }
+                .ifEmpty { titles.filter { it.isEpisodic } }
+            HomeTab.MOVIES -> titles.filter { it.type == ContentType.MOVIE }
+        }
+    }
+    val featuredPool = remember(tabTitles) {
+        val flagged = tabTitles.filter { it.featured }
+        (flagged + tabTitles.sortedByDescending { it.popularity })
             .distinctBy { it.id }.take(3)
     }
     var featuredIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -142,52 +157,64 @@ fun HomeScreen(
             .sortedByDescending { it.updatedAt }
             .mapNotNull { p -> byId[p.titleId]?.let { it to p } }
     }
-    val recentlyWatched = remember(titles, state.history) {
-        val byId = titles.associateBy { it.id }
+    val recentlyWatched = remember(tabTitles, state.history) {
+        val byId = tabTitles.associateBy { it.id }
         state.history.mapNotNull { byId[it.titleId] }.distinctBy { it.id }
     }
     // Rail data is derived once per input change, not on every recomposition
     // (the recommendation engine is the expensive part).
     val sectionRails = remember(
-        titles, state.homeSectionOrder, state.homeSectionsEnabled,
+        tabTitles, state.homeSectionOrder, state.homeSectionsEnabled,
         state.personalizedRows, state.likes, state.notInterested,
         state.favorites, state.myList, state.history, state.language,
         state.recResetAt, recentlyWatched
     ) {
+        val tabIds = tabTitles.map { it.id }.toSet()
         state.homeSectionOrder
             .filter { it in state.homeSectionsEnabled }
             .mapNotNull { section ->
                 when (section) {
                     HomeSection.TRENDING_MOVIES -> Triple(
                         section,
-                        titles.filter { it.type == ContentType.MOVIE }
+                        tabTitles.filter { it.type == ContentType.MOVIE }
                             .sortedByDescending { it.popularity },
                         null
                     )
                     HomeSection.POPULAR_ANIME -> Triple(
                         section,
-                        titles.filter { it.type == ContentType.ANIME }
+                        tabTitles.filter { it.type == ContentType.ANIME }
                             .sortedByDescending { it.popularity },
                         null
                     )
                     HomeSection.RECENTLY_ADDED -> Triple(
-                        section, titles.sortedBy { it.addedDaysAgo }.take(10), null
+                        section, tabTitles.sortedBy { it.addedDaysAgo }.take(10), null
                     )
                     HomeSection.POPULAR_SERIES -> Triple(
                         section,
-                        titles.filter { it.type == ContentType.SERIES }
+                        tabTitles.filter { it.type == ContentType.SERIES }
                             .sortedByDescending { it.popularity },
                         null
                     )
                     HomeSection.TOP_RATED -> Triple(
-                        section, titles.sortedByDescending { it.rating }.take(10), null
+                        section, tabTitles.sortedByDescending { it.rating }.take(10), null
                     )
                     HomeSection.RECOMMENDED -> if (state.personalizedRows) {
-                        Triple(section, RecommendationEngine.recommended(state), null)
+                        Triple(
+                            section,
+                            RecommendationEngine.recommended(state)
+                                .filter { it.id in tabIds },
+                            null
+                        )
                     } else null
                     HomeSection.BECAUSE_YOU_WATCHED -> {
                         val because = RecommendationEngine.becauseYouWatched(state)
-                        because?.let { Triple(section, it.second, it.first.title) }
+                        because?.let {
+                            Triple(
+                                section,
+                                it.second.filter { item -> item.id in tabIds },
+                                it.first.title
+                            )
+                        }
                     }
                     HomeSection.RECENTLY_WATCHED -> if (recentlyWatched.isNotEmpty()) {
                         Triple(section, recentlyWatched, null)
@@ -202,49 +229,143 @@ fun HomeScreen(
     var showAskR2 by remember { mutableStateOf(false) }
 
     val homeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
-    Box(modifier = Modifier.fillMaxSize()) {
+    // Preview look: the whole screen lives inside one big rounded glass
+    // panel floating over the cinematic background; the dock overlaps it.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0x1FFFFFFF), Color(0x0DFFFFFF), Color(0x08FFFFFF))
+                )
+            )
+            .border(1.dp, R2.GlassBorder, RoundedCornerShape(28.dp))
+    ) {
     LazyColumn(
         state = homeListState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         item(key = "header") {
-            // Header
+            // Logo row: serif wordmark + tagline, bell + avatar circles.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(start = 18.dp, end = 14.dp, top = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "R2 PRO", color = R2.TextPrimary, fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp
+                        "R2 PRO", color = R2.TextPrimary, fontSize = 20.sp,
+                        fontFamily = R2.DisplayFont, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 4.sp
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        stringResource(R.string.home_greeting, state.activeProfile.name),
-                        color = R2.TextSecondary, fontSize = 13.sp
+                        "YOUR CINEMA · YOUR WORLD", color = R2.TextMuted,
+                        fontSize = 8.5.sp, letterSpacing = 2.5.sp
                     )
                 }
-                GlassIconButton(
-                    icon = Icons.Filled.AutoAwesome,
-                    contentDescription = "Ask R2",
-                    onClick = { showAskR2 = true }
-                )
-                Spacer(Modifier.width(10.dp))
                 GlassIconButton(
                     icon = Icons.Filled.Notifications,
                     contentDescription = "Notifications",
                     onClick = onNotifications,
                     badge = state.unreadNotificationCount > 0
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Box(modifier = Modifier.clickable { onProfile() }) {
-                    GlassAvatar(state.activeProfile.name, size = 44.dp, seed = state.avatarSeed)
+                    GlassAvatar(state.activeProfile.name, size = 42.dp, seed = state.avatarSeed)
                 }
             }
+            Spacer(Modifier.height(18.dp))
+            // Greeting + subtitle, Ask R2 pill on the right.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.home_greeting, state.activeProfile.name),
+                        color = R2.TextPrimary, fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        stringResource(R.string.home_subtitle),
+                        color = R2.TextSecondary, fontSize = 13.sp
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(R2.GlassStrong)
+                        .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+                        .clickable { showAskR2 = true }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.AutoAwesome, contentDescription = null,
+                        tint = R2.TextPrimary, modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "Ask R2", color = R2.TextPrimary, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            // Segmented pill tabs (Episodes | Seasons | Movies).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x14FFFFFF))
+                    .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    HomeTab.EPISODES to R.string.home_tab_episodes,
+                    HomeTab.SEASONS to R.string.home_tab_seasons,
+                    HomeTab.MOVIES to R.string.home_tab_movies
+                ).forEach { (tab, labelRes) ->
+                    val selected = homeTab == tab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (selected) Color(0x2EFFFFFF) else Color.Transparent
+                            )
+                            .clickable {
+                                homeTab = tab
+                                featuredIndex = 0
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            stringResource(labelRes),
+                            color = if (selected) R2.TextPrimary else R2.TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) {
+                                FontWeight.SemiBold
+                            } else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
 
         if (state.maintenanceBannerOn && state.maintenanceBanner.isNotBlank()) {
@@ -252,165 +373,229 @@ fun HomeScreen(
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    cornerRadius = 20.dp,
+                        .padding(horizontal = 18.dp),
+                    cornerRadius = 18.dp,
                     strong = true
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             Icons.Filled.Info, contentDescription = null,
-                            tint = Color(0xFFFFD479), modifier = Modifier.size(18.dp)
+                            tint = Color(0xFFFFD479), modifier = Modifier.size(17.dp)
                         )
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(9.dp))
                         Text(
                             state.maintenanceBanner, color = R2.TextPrimary,
-                            fontSize = 13.sp, lineHeight = 18.sp,
+                            fontSize = 12.5.sp, lineHeight = 17.sp,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
 
         if (featured != null) item(key = "featured") {
-            // Featured floating glass panel
-            GlassCard(
+            // Hero card: full-bleed artwork, all text overlaid on the image
+            // over a bottom gradient — exactly like the preview.
+            val heroProgress = state.progressFor(featured.id)
+            val heroEpisode = if (featured.isEpisodic) {
+                val epNumber = heroProgress?.episodeNumber ?: 1
+                featured.episodes.firstOrNull { it.number == epNumber }
+                    ?: featured.episodes.firstOrNull()
+            } else null
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                cornerRadius = 30.dp,
-                strong = true
+                    .padding(horizontal = 14.dp)
+                    .aspectRatio(0.84f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, R2.GlassBorder, RoundedCornerShape(24.dp))
+                    .clickable { onOpen(featured) }
             ) {
-                Column {
-                    Box {
-                        TitleArtwork(
-                            featured,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 10f),
-                            showTitle = false,
-                            cornerRadius = 0,
-                            preferBackdrop = true
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 10f)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color(0xCC050609)),
-                                        startY = 120f
-                                    )
+                TitleArtwork(
+                    featured,
+                    modifier = Modifier.fillMaxSize(),
+                    showTitle = false,
+                    cornerRadius = 24,
+                    preferBackdrop = true
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color(0xB3050609),
+                                    Color(0xF2050609)
                                 )
+                            )
                         )
-                        // Circular play control over the artwork
-                        GlassIconButton(
-                            icon = Icons.Filled.PlayArrow,
-                            contentDescription = "Play ${featured.title}",
-                            onClick = {
-                                if (featured.playable) {
-                                    val ep = state.progressFor(featured.id)?.episodeNumber
-                                        ?: if (featured.isEpisodic) 1 else 0
-                                    onPlay(featured, ep)
-                                } else onOpen(featured)
-                            },
-                            size = 64.dp, iconSize = 32.dp, filled = true,
-                            modifier = Modifier.align(Alignment.Center)
-                        )
+                )
+                AvailabilityBadge(
+                    featured.availability,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = if (featured.isEpisodic) "NEW SEASON" else "FEATURED",
-                            color = R2.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.sp,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(16.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x66000000))
-                                .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                            if (featured.isEpisodic) "NEW SEASON" else "FEATURED",
+                            color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 2.sp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.Filled.Star, contentDescription = null,
+                            tint = Color(0xFFFFD479), modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            "${featured.rating}", color = Color.White,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-                        Text(
-                            featured.title, color = R2.TextPrimary, fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD479), modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            MetaText(
-                                "${featured.rating}  •  ${featured.year}  •  ${featured.genres.joinToString(" / ")}  •  ${featured.ageRating}",
-                                size = 13
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        AvailabilityBadge(featured.availability)
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            featured.description, color = R2.TextSecondary, fontSize = 14.sp,
-                            lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Row {
-                            GlassButton(
-                                text = if (featured.playable) stringResource(R.string.home_watch_now)
-                                    else featured.playBlockedReason ?: "Unavailable",
-                                icon = Icons.Filled.PlayArrow,
-                                filled = featured.playable,
-                                onClick = {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        featured.title, color = R2.TextPrimary, fontSize = 30.sp,
+                        fontFamily = R2.DisplayFont, fontWeight = FontWeight.SemiBold,
+                        lineHeight = 34.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        if (heroEpisode != null) {
+                            "S${heroEpisode.season} E${heroEpisode.number} · " +
+                                "${heroEpisode.title} · ${featured.year} · " +
+                                featured.genres.firstOrNull().orEmpty()
+                        } else {
+                            "${featured.year} · ${featured.runtimeLabel} · " +
+                                featured.genres.joinToString(" / ")
+                        },
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        featured.description,
+                        color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp,
+                        lineHeight = 18.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Round glass play button.
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x33000000))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                .clickable {
                                     if (featured.playable) {
-                                        val ep = state.progressFor(featured.id)?.episodeNumber
+                                        val ep = heroProgress?.episodeNumber
                                             ?: if (featured.isEpisodic) 1 else 0
                                         onPlay(featured, ep)
                                     } else onOpen(featured)
-                                }
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            GlassButton(
-                                text = stringResource(R.string.home_more_info),
-                                icon = Icons.Filled.Info,
-                                onClick = { onOpen(featured) }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = "Play ${featured.title}",
+                                tint = Color.White, modifier = Modifier.size(24.dp)
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        // Pagination indicators
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33000000))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                .clickable { onOpen(featured) }
+                                .padding(horizontal = 18.dp, vertical = 13.dp)
+                        ) {
+                            Text(
+                                stringResource(R.string.home_more_info),
+                                color = Color.White, fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // Page dots, right side like the preview.
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             featuredPool.forEachIndexed { i, _ ->
                                 Box(
                                     modifier = Modifier
                                         .clickable { featuredIndex = i }
-                                        .padding(vertical = 9.dp)
+                                        .padding(vertical = 8.dp, horizontal = 1.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .height(4.dp)
-                                            .width(if (i == safeFeaturedIndex) 26.dp else 10.dp)
+                                            .width(if (i == safeFeaturedIndex) 18.dp else 5.dp)
                                             .clip(RoundedCornerShape(50))
                                             .background(
-                                                if (i == safeFeaturedIndex) R2.Accent
-                                                else Color.White.copy(alpha = 0.25f)
+                                                if (i == safeFeaturedIndex) Color.White
+                                                else Color.White.copy(alpha = 0.35f)
                                             )
                                     )
                                 }
                             }
                         }
                     }
+                    if (!featured.playable) {
+                        featured.playBlockedReason?.let { reason ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                reason, color = Color(0xFFFFD479), fontSize = 11.5.sp
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(22.dp))
         }
 
         if (continueWatching.isNotEmpty()) {
             item(key = "continue") {
-                SectionHeader(stringResource(R.string.home_continue_watching))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.home_continue_watching),
+                        color = R2.TextPrimary, fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        stringResource(
+                            R.string.home_in_progress, continueWatching.size
+                        ),
+                        color = R2.TextMuted, fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(continueWatching, key = { it.first.id }) { (item, prog) ->
                         ContinueCard(
@@ -421,7 +606,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(22.dp))
             }
         }
 
@@ -472,6 +657,7 @@ fun HomeScreen(
             }
         }
     }
+    }
 
     cardActionsFor?.let { item ->
         CardActionSheet(
@@ -488,8 +674,8 @@ fun HomeScreen(
             onOpen = { showAskR2 = false; onOpen(it) }
         )
     }
-    }
 }
+
 
 // ---------------------------------------------------------------------------
 // EXPLORE
@@ -502,7 +688,8 @@ private enum class SortMode(val label: String) {
 @Composable
 fun ExploreScreen(
     state: AppState,
-    onOpen: (TitleItem) -> Unit
+    onOpen: (TitleItem) -> Unit,
+    onSearch: () -> Unit = {}
 ) {
     var typeFilter by rememberSaveable { mutableStateOf<ContentType?>(null) }
     var genreFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -601,23 +788,49 @@ fun ExploreScreen(
     LazyColumn(
         state = exploreListState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         item(key = "filters") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
-                Text(stringResource(R.string.explore_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(R.string.explore_subtitle), color = R2.TextSecondary, fontSize = 13.sp)
+                Text(
+                    stringResource(R.string.explore_title), color = R2.TextPrimary,
+                    fontSize = 22.sp, fontFamily = R2.DisplayFont,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(stringResource(R.string.explore_subtitle), color = R2.TextSecondary, fontSize = 12.5.sp)
                 Spacer(Modifier.height(3.dp))
                 MetaText(
                     "Region: ${Regions.label(state.region)} (${state.region}) • " +
                         "age cap ${state.activeProfile.ageCapLabel}",
                     color = R2.TextMuted, size = 11
                 )
+                Spacer(Modifier.height(14.dp))
+                // Search entry (the dock is 4 items now; search opens from here).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(R2.GlassStrong)
+                        .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
+                        .clickable { onSearch() }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Search, contentDescription = null,
+                        tint = R2.TextSecondary, modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        stringResource(R.string.search_hint),
+                        color = R2.TextMuted, fontSize = 13.5.sp
+                    )
+                }
             }
 
             // Type selector
@@ -700,8 +913,8 @@ fun ExploreScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     rowItems.forEach { item ->
                         PosterCard(
@@ -719,7 +932,7 @@ fun ExploreScreen(
                 val (movieRails, animeRails) = exploreRails
                 Text(
                     "MOVIES", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 18.dp)
                 )
                 Spacer(Modifier.height(14.dp))
                 movieRails.forEach { (title, railItems, _) ->
@@ -727,7 +940,7 @@ fun ExploreScreen(
                 }
                 Text(
                     "ANIME", color = R2.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 20.dp)
+                    letterSpacing = 3.sp, modifier = Modifier.padding(horizontal = 18.dp)
                 )
                 Spacer(Modifier.height(14.dp))
                 animeRails.forEach { (title, railItems, longPress) ->
@@ -760,7 +973,7 @@ private fun ChipRow(rowKey: String, content: @Composable () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) { content() }
     }
@@ -922,17 +1135,17 @@ fun SearchScreen(
     LazyColumn(
         state = searchListState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = 112.dp)
     ) {
         item(key = "search-header") {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.search_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(stringResource(R.string.search_title), color = R2.TextPrimary, fontSize = 22.sp, fontFamily = R2.DisplayFont, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(4.dp))
                         MetaText(
                             "Try \"sad anime hindi dubbed\" or \"action series 2024 top rated\"",
@@ -985,14 +1198,14 @@ fun SearchScreen(
                         .clip(RoundedCornerShape(50))
                         .background(R2.GlassStrong)
                         .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
-                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
-                            Text(stringResource(R.string.search_hint), color = R2.TextMuted, fontSize = 15.sp)
+                            Text(stringResource(R.string.search_hint), color = R2.TextMuted, fontSize = 14.sp)
                         }
                         BasicTextField(
                             value = query,
@@ -1005,7 +1218,7 @@ fun SearchScreen(
                             keyboardActions = KeyboardActions(
                                 onSearch = { state.addRecentSearch(query) }
                             ),
-                            textStyle = TextStyle(color = R2.TextPrimary, fontSize = 15.sp),
+                            textStyle = TextStyle(color = R2.TextPrimary, fontSize = 14.sp),
                             cursorBrush = SolidColor(R2.Accent),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -1028,7 +1241,7 @@ fun SearchScreen(
 
             // Interpreted natural-language filters (removable)
             if (parsed.filters.isNotEmpty()) {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                     MetaText("Understood as — tap a chip to remove it:", color = R2.TextMuted, size = 11)
                     Spacer(Modifier.height(8.dp))
                 }
@@ -1070,7 +1283,7 @@ fun SearchScreen(
             if (state.recentSearches.isNotEmpty()) {
                 item(key = "recent") {
                     Row(
-                        modifier = Modifier.padding(horizontal = 20.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Filled.History, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
@@ -1098,7 +1311,7 @@ fun SearchScreen(
             }
             item(key = "trending") {
                 Row(
-                    modifier = Modifier.padding(horizontal = 20.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.TrendingUp, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(18.dp))
@@ -1135,8 +1348,8 @@ fun SearchScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     rowItems.forEach { item ->
                         PosterCard(
@@ -1212,7 +1425,7 @@ private fun MetadataSourcesPanel(state: AppState, onOpen: (TitleItem) -> Unit) {
         }
     }
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text("Metadata Sources", color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)

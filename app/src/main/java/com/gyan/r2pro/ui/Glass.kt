@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,6 +77,8 @@ object R2 {
     val TextMuted = Color(0xFF737B88)
     val Accent = Color(0xFFF2F4F8)         // soft silver-white
     val OnAccent = Color(0xFF050609)
+    /** Serif display face for logo / hero titles / big headings (preview look). */
+    val DisplayFont = FontFamily.Serif
 }
 
 /** Stage 13 accessibility locals, provided from AppState in MainActivity. */
@@ -203,7 +206,7 @@ fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = 20.dp,
     strong: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -232,7 +235,7 @@ fun GlassCard(
         // 10dp (was 18dp): large-radius shadows on every card in a scrolling
         // list are a classic frame-time cost; the look is near-identical on
         // the near-black background.
-        .shadow(elevation = 10.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+        .shadow(elevation = 8.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
         .clip(shape)
         .background(fillBrush)
         .border(
@@ -265,7 +268,7 @@ fun GlassButton(
     Row(
         modifier = modifier
             .pressScale(interaction)
-            .shadow(elevation = 12.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
+            .shadow(elevation = 8.dp, shape = shape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(shape)
             .background(if (filled) R2.Accent else R2.GlassStrong)
             .border(1.dp, if (filled) Color.Transparent else R2.GlassBorder, shape)
@@ -274,8 +277,8 @@ fun GlassButton(
                 interactionSource = interaction, indication = null,
                 enabled = enabled, role = Role.Button
             ) { onClick() }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .heightIn(min = 46.dp)
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -283,15 +286,16 @@ fun GlassButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (filled) R2.OnAccent else R2.TextPrimary,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
         }
         Text(
             text = text,
             color = if (filled) R2.OnAccent else R2.TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
@@ -303,8 +307,8 @@ fun GlassIconButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
-    iconSize: Dp = 22.dp,
+    size: Dp = 42.dp,
+    iconSize: Dp = 20.dp,
     filled: Boolean = false,
     badge: Boolean = false,
     enabled: Boolean = true
@@ -313,9 +317,9 @@ fun GlassIconButton(
     Box(
         modifier = modifier
             // Never below a 44dp touch target, whatever size was requested.
-            .size(maxOf(size, 44.dp))
+            .size(maxOf(size, 42.dp))
             .pressScale(interaction)
-            .shadow(elevation = 10.dp, shape = CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
+            .shadow(elevation = 8.dp, shape = CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
             .clip(CircleShape)
             .background(if (filled) R2.Accent else R2.GlassStrong)
             .border(1.dp, if (filled) Color.Transparent else R2.GlassBorder, CircleShape)
@@ -366,8 +370,8 @@ fun GlassChip(
                 interactionSource = interaction, indication = null,
                 role = Role.Button
             ) { onClick() }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -383,14 +387,14 @@ fun GlassChip(
 @Composable
 fun SectionHeader(title: String, modifier: Modifier = Modifier, onSeeAll: (() -> Unit)? = null) {
     Row(
-        modifier = modifier.padding(horizontal = 20.dp),
+        modifier = modifier.padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             color = R2.TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
         if (onSeeAll != null) {
@@ -402,12 +406,12 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, onSeeAll: (() ->
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(role = Role.Button) { onSeeAll() }
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
             )
         }
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
 }
 
 /** Small meta line: year • genre • rating etc. */
@@ -431,7 +435,7 @@ private val avatarPalettes = listOf(
 )
 
 @Composable
-fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 42.dp, seed: Int = 0) {
+fun GlassAvatar(name: String, modifier: Modifier = Modifier, size: Dp = 40.dp, seed: Int = 0) {
     val initials = remember(name) {
         name.split(" ").filter { it.isNotBlank() }
             .take(2).joinToString("") { it.first().uppercase() }
@@ -484,9 +488,9 @@ fun ShimmerBlock(modifier: Modifier = Modifier, cornerRadius: Dp = 18.dp) {
 
 @Composable
 fun EmptyState(title: String, message: String, modifier: Modifier = Modifier) {
-    GlassCard(modifier = modifier.padding(horizontal = 20.dp), cornerRadius = 24.dp) {
-        Column(modifier = Modifier.padding(24.dp)) {
-            Text(title, color = R2.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    GlassCard(modifier = modifier.padding(horizontal = 18.dp), cornerRadius = 24.dp) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(title, color = R2.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(message, color = R2.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp)
         }
@@ -510,11 +514,11 @@ fun GlassTextField(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .heightIn(min = 46.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(R2.Glass)
-                .border(1.dp, R2.GlassBorder, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .border(1.dp, R2.GlassBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
             if (value.isEmpty()) {
                 Text(label, color = R2.TextMuted, fontSize = 14.sp)

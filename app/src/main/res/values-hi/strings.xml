@@ -23,6 +23,11 @@
     <string name="home_more_info">और जानकारी</string>
     <string name="home_see_all">सभी देखें</string>
     <string name="home_notifications">सूचनाएँ</string>
+    <string name="home_subtitle">जहाँ कहानी छूटी थी, वहीं से शुरू करें।</string>
+    <string name="home_tab_episodes">एपिसोड</string>
+    <string name="home_tab_seasons">सीज़न</string>
+    <string name="home_tab_movies">फ़िल्में</string>
+    <string name="home_in_progress">%1$d जारी</string>
 
     <string name="explore_title">एक्सप्लोर</string>
     <string name="explore_subtitle">फ़िल्में, एनीमे और सीरीज़ — आपके हिसाब से फ़िल्टर।</string>

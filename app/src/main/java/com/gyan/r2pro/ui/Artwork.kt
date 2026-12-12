@@ -46,11 +46,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gyan.r2pro.R
 import com.gyan.r2pro.data.Availability
 import com.gyan.r2pro.data.TitleItem
 import com.gyan.r2pro.data.WatchProgress
@@ -85,6 +88,47 @@ private val palettes = listOf(
     Palette(listOf(Color(0xFF2E2A4A), Color(0xFF12101F), Color(0xFF050609)), Color(0xFFD6BCFA), Color(0xFF0A0914))
 )
 
+
+
+/**
+ * Bundled cinematic artwork (v2.1.0 redesign): the 7 WebP images shipped in
+ * res/drawable-nodpi, mapped per catalog title by theme. Titles not in this
+ * map (admin-added / imported) keep the procedural artwork below as fallback.
+ * Crop alignment varies by artSeed so reused images do not look identical.
+ */
+private val bundledArt: Map<String, Int> = mapOf(
+    "neon-ronin" to R.drawable.art_preview_hero,
+    "crimson-dojo" to R.drawable.art_preview_hero,
+    "the-glass-alchemist" to R.drawable.art_preview_hero,
+    "moonfall-city" to R.drawable.art_preview_city,
+    "midnight-harbor" to R.drawable.art_preview_city,
+    "ghost-frequency" to R.drawable.art_preview_city,
+    "the-ninth-precinct" to R.drawable.art_preview_city,
+    "seoul-after-midnight" to R.drawable.art_preview_city,
+    "the-silent-tide" to R.drawable.art_tide,
+    "monsoon-letters" to R.drawable.art_tide,
+    "spirit-line" to R.drawable.art_tide,
+    "the-last-cartographer" to R.drawable.art_tide,
+    "ashen-crown" to R.drawable.art_crown,
+    "crown-of-salt" to R.drawable.art_crown,
+    "paper-kingdoms" to R.drawable.art_crown,
+    "iron-and-ivy" to R.drawable.art_crown,
+    "velvet-heist" to R.drawable.art_heist,
+    "laugh-track" to R.drawable.art_heist,
+    "haunted-reel" to R.drawable.art_heist,
+    "orbit-nine" to R.drawable.art_orbit,
+    "starforge-academy" to R.drawable.art_orbit,
+    "mecha-heart" to R.drawable.art_orbit,
+    "desert-runner" to R.drawable.art_orbit,
+    "sky-pirates-junior" to R.drawable.art_preview_wide
+)
+
+/** Wide landscape art used for hero/backdrop slots when available. */
+private val bundledBackdrop: Map<String, Int> = mapOf(
+    "neon-ronin" to R.drawable.art_preview_hero,
+    "moonfall-city" to R.drawable.art_preview_wide,
+    "sky-pirates-junior" to R.drawable.art_preview_wide
+)
 
 /**
  * Normalized (0..1) poster geometry for one seed, computed once and
@@ -315,6 +359,36 @@ fun TitleArtwork(
             )
         }
 
+        // Bundled cinematic artwork overlays the procedural scene; the
+        // procedural canvas stays underneath as the instant placeholder.
+        val bundledRes = if (preferBackdrop) {
+            bundledBackdrop[item.id] ?: bundledArt[item.id]
+        } else {
+            bundledArt[item.id]
+        }
+        if (bundledRes != null) {
+            val hBias = ((item.artSeed.mod(5)) - 2) * 0.22f
+            val vBias = if (preferBackdrop) -0.35f else ((item.artSeed.mod(3)) - 1) * 0.25f
+            Image(
+                painter = painterResource(bundledRes),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(hBias, vBias),
+                modifier = Modifier.fillMaxSize()
+            )
+            // Bottom shade so overlay typography stays legible on real art.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(0x99000000)),
+                            startY = 240f
+                        )
+                    )
+            )
+        }
+
         // Remote metadata artwork (TMDB/AniList) overlays procedural art.
         val remoteUrl = if (preferBackdrop) item.backdropUrl ?: item.posterUrl else item.posterUrl
         // Data saver: never download remote artwork; procedural art only.
@@ -326,7 +400,7 @@ fun TitleArtwork(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(12.dp)
+                    .padding(10.dp)
             ) {
                 Text(
                     text = item.type.label.uppercase(),
@@ -339,9 +413,10 @@ fun TitleArtwork(
                 Text(
                     text = item.title,
                     color = R2.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 19.sp,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = R2.DisplayFont,
+                    lineHeight = 17.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -358,7 +433,7 @@ fun PosterCard(
     item: TitleItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Int = 132,
+    width: Int = 116,
     onLongClick: (() -> Unit)? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -382,7 +457,7 @@ fun PosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                .shadow(8.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black)
         ) {
             TitleArtwork(item, modifier = Modifier.fillMaxSize())
             if (item.availability != Availability.SAMPLE_PREVIEW) {
@@ -392,11 +467,11 @@ fun PosterCard(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             text = item.title,
             color = R2.TextPrimary,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -421,8 +496,8 @@ fun ContinueCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     GlassCard(
-        modifier = modifier.width(248.dp),
-        cornerRadius = 22.dp,
+        modifier = modifier.width(228.dp),
+        cornerRadius = 18.dp,
         onClick = onOpen
     ) {
         Column {
@@ -438,17 +513,17 @@ fun ContinueCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(48.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(Color(0x59000000))
                         .border(1.dp, R2.GlassBorder, CircleShape)
                         .clickable(role = Role.Button) { onPlay() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume ${item.title}", tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume ${item.title}", tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(
                     item.title, color = R2.TextPrimary, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -504,8 +579,8 @@ fun PosterRail(
     if (items.isEmpty()) return
     SectionHeader(title, onSeeAll = onSeeAll)
     LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
     ) {
         items(items, key = { it.id }) { item ->
             PosterCard(
@@ -515,7 +590,7 @@ fun PosterRail(
             )
         }
     }
-    Spacer(Modifier.height(26.dp))
+    Spacer(Modifier.height(22.dp))
 }
 
 /** Honest availability badge (Stage 4): metadata never implies streaming. */

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,7 +79,7 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
@@ -86,27 +87,27 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Membership", color = R2.TextPrimary,
-                            fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                            fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         MetaText("YOUR CINEMA. YOUR WORLD.", color = R2.TextMuted, size = 11)
                     }
                     Icon(
                         Icons.Filled.WorkspacePremium, contentDescription = null,
-                        tint = R2.TextPrimary, modifier = Modifier.size(26.dp)
+                        tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(Modifier.height(18.dp))
 
                 // Current plan status
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, strong = true) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, strong = true) {
+                    Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 MetaText("CURRENT PLAN", color = R2.TextMuted, size = 11)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     current.id.label, color = R2.TextPrimary,
-                                    fontSize = 22.sp, fontWeight = FontWeight.ExtraBold
+                                    fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             PlanBadge(
@@ -168,7 +169,7 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
 
                 // Payments status — never hidden
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -191,7 +192,7 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
@@ -233,12 +234,12 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
         }
 
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 // Promo code
-                Text("Promo Code", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Promo Code", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         val applied = state.appliedPromo
                         if (applied != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -279,10 +280,10 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
 
                 // Payment history — honest empty state until configured
-                Text("Payment History", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Payment History", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 if (state.payments.isEmpty()) {
                     EmptyState(
@@ -291,8 +292,8 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                             "webhook (or a labelled sandbox test). Nothing is invented."
                     )
                 } else {
-                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                        Column(modifier = Modifier.padding(18.dp)) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             state.payments.forEach { payment ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -317,12 +318,12 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
                         }
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
 
                 // Preview-plan switcher (testing only, clearly labelled)
                 Text(
                     "Preview Plan (Testing Only)",
-                    color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(8.dp))
                 MetaText(
@@ -358,8 +359,8 @@ fun MembershipScreen(state: AppState, onBack: () -> Unit) {
 
     notice?.let { message ->
         Dialog(onDismissRequest = { notice = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(20.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Filled.Info, contentDescription = null,
@@ -413,16 +414,16 @@ private fun PlanCard(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
-        cornerRadius = 28.dp,
+            .padding(horizontal = 18.dp),
+        cornerRadius = 20.dp,
         strong = isCurrent
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         plan.id.label, color = R2.TextPrimary,
-                        fontSize = 20.sp, fontWeight = FontWeight.ExtraBold
+                        fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(3.dp))
                     MetaText(plan.tagline, size = 13)
@@ -440,7 +441,7 @@ private fun PlanCard(
                         if (plan.id == PlanId.FREE) "Free"
                         else if (basePrice == 0) "₹0"
                         else "₹$effectivePrice",
-                        color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold
+                        color = R2.TextPrimary, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (basePrice > 0) MetaText("per month", color = R2.TextMuted, size = 11)
                 }
@@ -459,7 +460,7 @@ private fun PlanCard(
                         feature.text +
                             if (feature.availableNow) "" else " — coming soon",
                         color = if (feature.availableNow) R2.TextPrimary else R2.TextSecondary,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp, lineHeight = 17.sp,
                         modifier = Modifier.weight(1f)
                     )
                 }

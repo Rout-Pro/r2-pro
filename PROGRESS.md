@@ -425,3 +425,26 @@ R.string refs all resolve; manifest + res XML parse; no duplicate
 top-level declarations; no unused imports found by scan.
 NOT TESTED: CI compile/test run, on-device PiP/voice/downloads/PIN
 lockout/smoothness — parent CI + owner device QA decide.
+
+## UI Redesign Pass — v2.1.0 (versionCode 7), 2026-12-12
+
+Owner feedback on installed v2.0.1: app UI rejected vs approved HTML
+preview; wanted preview look, nothing oversized. Done:
+- Home rebuilt to preview: glass panel container, serif logo + tagline,
+  greeting + subtitle, functional Episodes/Seasons/Movies segmented tabs
+  filtering hero + rails, full-bleed hero artwork with overlay text,
+  round play + More Info pill + dots, Continue Watching + count.
+- 7 bundled WebP artworks (res/drawable-nodpi) mapped to all 24 catalog
+  titles by theme with seed-varied crop alignment; procedural art is
+  fallback only (admin/imported titles) + placeholder under images.
+- Dock 5 -> 4 items (Home/Explore/My List badge/Profile); Search now
+  opens from a search pill inside Explore (Screen.Search, back -> Explore,
+  old saved SEARCH tab state falls back to Home).
+- Details hero full-bleed 420dp overlay style; player controls resized
+  only (logic untouched).
+- Global sizing pass all screens: serif display headings (R2.DisplayFont),
+  body 13-14sp, meta 11-12sp, buttons 44-48dp, chips 40dp, radius 18-20dp,
+  page padding 18dp, posters 116dp. No feature/logic/NOT CONFIGURED change.
+- Version 2.1.0/code 7; workflow artifacts R2Pro-v2.1.0-apk/aab; About
+  version updated; new en+hi strings for home tabs/subtitle/count.
+NOT TESTED: CI compile/tests (parent), on-device visuals/smoothness.

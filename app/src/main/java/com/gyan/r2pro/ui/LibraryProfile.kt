@@ -73,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -139,9 +140,9 @@ fun MyListScreen(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                Text(stringResource(R.string.my_list_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.my_list_title), color = R2.TextPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.my_list_subtitle),
@@ -163,7 +164,7 @@ fun MyListScreen(
         }
 
         item(key = "collections") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 // Stage 12 downloads entry + Stage 11 collections.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassButton(
@@ -179,7 +180,7 @@ fun MyListScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.CollectionsBookmark, contentDescription = null,
@@ -201,10 +202,10 @@ fun MyListScreen(
                         var collectionError by remember { mutableStateOf<String?>(null) }
                         Dialog(onDismissRequest = { showCreateCollection = false }) {
                             GlassCard(
-                                cornerRadius = 26.dp, strong = true,
+                                cornerRadius = 20.dp, strong = true,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(20.dp)) {
+                                Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
                                         "New Collection", color = R2.TextPrimary,
                                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -275,7 +276,7 @@ fun MyListScreen(
             item(key = "continue") {
                 SectionHeader("Continue Watching")
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(continueWatching, key = { it.first.id }) { (item, prog) ->
@@ -286,7 +287,7 @@ fun MyListScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
@@ -311,7 +312,7 @@ private fun RemovableRail(
     if (items.isEmpty()) return
     SectionHeader(title)
     LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         items(items, key = { it.id }) { item ->
@@ -336,7 +337,7 @@ private fun RemovableRail(
             }
         }
     }
-    Spacer(Modifier.height(26.dp))
+    Spacer(Modifier.height(18.dp))
 }
 
 // ---------------------------------------------------------------------------
@@ -379,21 +380,21 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
-                Text(stringResource(R.string.profile_title), color = R2.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.profile_title), color = R2.TextPrimary, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(18.dp))
 
                 // Account card
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, strong = true) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, strong = true) {
                     Row(
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlassAvatar(state.activeProfile.name, size = 64.dp, seed = state.avatarSeed)
+                        GlassAvatar(state.activeProfile.name, size = 60.dp, seed = state.avatarSeed)
                         Spacer(Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(state.activeProfile.name, color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(state.activeProfile.name, color = R2.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(3.dp))
                             MetaText(
                                 state.accountEmail
@@ -443,7 +444,7 @@ fun ProfileScreen(
                 }
                 if (state.activeProfile.isChild) {
                     Spacer(Modifier.height(14.dp))
-                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                         Row(
                             modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -463,11 +464,11 @@ fun ProfileScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
 
                 // Membership (Stage 9)
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Filled.WorkspacePremium, contentDescription = null,
@@ -509,11 +510,11 @@ fun ProfileScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
 
                 // Admin (Stage 6) — local preview mode until backend roles exist
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Filled.AdminPanelSettings, contentDescription = null,
@@ -572,20 +573,20 @@ fun ProfileScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
         if (historyItems.isNotEmpty()) {
             item(key = "history") {
                 Row(
-                    modifier = Modifier.padding(horizontal = 20.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.History, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Watch History", color = R2.TextPrimary, fontSize = 18.sp,
+                        "Watch History", color = R2.TextPrimary, fontSize = 17.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                     )
                     Row(
@@ -602,11 +603,11 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(historyItems, key = { it.first.id }) { (item, entry) ->
-                        Column(modifier = Modifier.width(132.dp)) {
+                        Column(modifier = Modifier.width(118.dp)) {
                             PosterCard(item, onClick = { onOpen(item) })
                             Spacer(Modifier.height(4.dp))
                             MetaText(
@@ -616,15 +617,15 @@ fun ProfileScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
         item(key = "preferences") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text(stringResource(R.string.profile_preferences), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Text(stringResource(R.string.profile_preferences), color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         SettingChoiceRow(
                             icon = Icons.Filled.Language,
@@ -789,10 +790,10 @@ fun ProfileScreen(
                     }
                 }
 
-                Spacer(Modifier.height(22.dp))
-                Text(stringResource(R.string.profile_notifications), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(18.dp))
+                Text(stringResource(R.string.profile_notifications), color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         SettingToggleRow(
                             icon = Icons.Filled.Notifications,
@@ -808,10 +809,10 @@ fun ProfileScreen(
                     }
                 }
 
-                Spacer(Modifier.height(22.dp))
-                Text(stringResource(R.string.profile_privacy), color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(18.dp))
+                Text(stringResource(R.string.profile_privacy), color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         SettingToggleRow(
                             icon = Icons.Filled.PrivacyTip,
@@ -821,10 +822,10 @@ fun ProfileScreen(
                     }
                 }
 
-                Spacer(Modifier.height(22.dp))
-                Text("Smart Discovery", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(18.dp))
+                Text("Smart Discovery", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         SettingToggleRow(
                             icon = Icons.Filled.AutoAwesome,
@@ -832,7 +833,7 @@ fun ProfileScreen(
                             checked = state.personalizedRows
                         ) { state.personalizedRows = it; state.saveSettings() }
                         SettingDivider()
-                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
                             MetaText(
                                 "Signals on this device: ${state.likes.size} likes, " +
                                     "${state.notInterested.size} hidden, " +
@@ -874,9 +875,9 @@ fun ProfileScreen(
                     }
                 }
 
-                Spacer(Modifier.height(22.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                Spacer(Modifier.height(18.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Info, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(19.dp))
                             Spacer(Modifier.width(8.dp))
@@ -889,7 +890,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Version 2.0.1. Premium cinematic streaming with a black Liquid Glass interface. " +
+                            "Version 2.1.0. Premium cinematic streaming with a black Liquid Glass interface. " +
                                 "Catalog titles are original R2 PRO previews with a labelled sample stream; " +
                                 "Supabase sync, TMDB metadata, licensed streaming and Razorpay payments " +
                                 "activate when their credentials are configured — nothing pretends to " +
@@ -948,7 +949,7 @@ private fun SettingToggleRow(
     ) {
         Icon(icon, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(21.dp))
         Spacer(Modifier.width(14.dp))
-        Text(title, color = R2.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(title, color = R2.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onChange,
@@ -982,7 +983,7 @@ private fun SettingChoiceRow(
         ) {
             Icon(icon, contentDescription = null, tint = R2.TextSecondary, modifier = Modifier.size(21.dp))
             Spacer(Modifier.width(14.dp))
-            Text(title, color = R2.TextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(title, color = R2.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(value, color = R2.TextSecondary, fontSize = 14.sp)
         }
         DropdownMenu(
@@ -1029,30 +1030,30 @@ fun SignInScreen(state: AppState, onSignIn: () -> Unit) {
                 .statusBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+                .padding(horizontal = 18.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                "R2 PRO", color = R2.TextPrimary, fontSize = 40.sp,
-                fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp
+                "R2 PRO", color = R2.TextPrimary, fontSize = 32.sp,
+                fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, letterSpacing = 4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 "YOUR CINEMA. YOUR WORLD.", color = R2.TextSecondary, fontSize = 12.sp,
                 fontWeight = FontWeight.Medium, letterSpacing = 3.sp
             )
-            Spacer(Modifier.height(36.dp))
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 28.dp, strong = true) {
+            Spacer(Modifier.height(24.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, strong = true) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    GlassAvatar("Gyan", size = 64.dp)
+                    GlassAvatar("Gyan", size = 56.dp)
                     Spacer(Modifier.height(14.dp))
                     Text(
                         "Welcome back, Gyan", color = R2.TextPrimary,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold
+                        fontSize = 19.sp, fontWeight = FontWeight.Bold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(

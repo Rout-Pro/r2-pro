@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -150,7 +149,6 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.nav_home, Icons.Filled.Home),
     EXPLORE(R.string.nav_explore, Icons.Filled.Explore),
-    SEARCH(R.string.nav_search, Icons.Filled.Search),
     MY_LIST(R.string.nav_my_list, Icons.Filled.Bookmark),
     PROFILE(R.string.nav_profile, Icons.Filled.Person)
 }
@@ -164,6 +162,7 @@ private sealed interface Screen {
     data object Community : Screen
     data object Downloads : Screen
     data object Profiles : Screen
+    data object Search : Screen
 }
 
 /** Persists navigation across process death instead of resetting to Home. */
@@ -181,6 +180,7 @@ private val ScreenSaver = listSaver<Screen, Any>(
             is Screen.Community -> listOf("community")
             is Screen.Downloads -> listOf("downloads")
             is Screen.Profiles -> listOf("profiles")
+            is Screen.Search -> listOf("search")
         }
     },
     restore = { values ->
@@ -200,6 +200,7 @@ private val ScreenSaver = listSaver<Screen, Any>(
             "community" -> Screen.Community
             "downloads" -> Screen.Downloads
             "profiles" -> Screen.Profiles
+            "search" -> Screen.Search
             else -> Screen.TabScreen(tabAt(1))
         }
     }
@@ -223,6 +224,7 @@ private fun R2ProApp() {
         is Screen.Community -> Tab.PROFILE
         is Screen.Downloads -> Tab.MY_LIST
         is Screen.Profiles -> Tab.PROFILE
+        is Screen.Search -> Tab.EXPLORE
     }
 
     fun openDetails(item: TitleItem) {
@@ -306,8 +308,10 @@ private fun R2ProApp() {
                         onProfile = { screen = Screen.TabScreen(Tab.PROFILE) },
                         onExplore = { screen = Screen.TabScreen(Tab.EXPLORE) }
                     )
-                    Tab.EXPLORE -> ExploreScreen(state = state, onOpen = ::openDetails)
-                    Tab.SEARCH -> SearchScreen(state = state, onOpen = ::openDetails)
+                    Tab.EXPLORE -> ExploreScreen(
+                        state = state, onOpen = ::openDetails,
+                        onSearch = { screen = Screen.Search }
+                    )
                     Tab.MY_LIST -> MyListScreen(
                         state = state, onOpen = ::openDetails, onPlay = ::play,
                         onDownloads = { screen = Screen.Downloads },
@@ -414,6 +418,11 @@ private fun R2ProApp() {
                         onMembership = { screen = Screen.Membership }
                     )
                 }
+
+                is Screen.Search -> {
+                    BackHandler { screen = Screen.TabScreen(Tab.EXPLORE) }
+                    SearchScreen(state = state, onOpen = ::openDetails)
+                }
             }
         }
 
@@ -424,11 +433,12 @@ private fun R2ProApp() {
             GlassDock(
                 current = currentTab,
                 reducedMotion = state.reducedMotion,
+                myListCount = state.myList.size,
                 onSelect = { tab -> screen = Screen.TabScreen(tab) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             )
         }
 
@@ -466,6 +476,7 @@ private fun R2ProApp() {
 private fun GlassDock(
     current: Tab,
     reducedMotion: Boolean,
+    myListCount: Int,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -485,7 +496,7 @@ private fun GlassDock(
                 Brush.verticalGradient(listOf(Color(0x4DFFFFFF), R2.GlassBorder)),
                 shape
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -509,23 +520,42 @@ private fun GlassDock(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
-                    .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(if (selected) Color.White.copy(alpha = 0.18f) else Color.Transparent)
                     .clickable(interactionSource = interaction, indication = null) { onSelect(tab) }
-                    .padding(vertical = 7.dp)
+                    .padding(vertical = 6.dp)
             ) {
-                Icon(
-                    imageVector = tab.icon,
-                    contentDescription = stringResource(tab.labelRes),
-                    tint = if (selected) R2.TextPrimary else R2.TextMuted,
-                    modifier = Modifier
-                        .size(23.dp)
-                        .graphicsLayer(scaleX = scale, scaleY = scale)
-                )
+                Box {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = stringResource(tab.labelRes),
+                        tint = if (selected) R2.TextPrimary else R2.TextMuted,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer(scaleX = scale, scaleY = scale)
+                    )
+                    if (tab == Tab.MY_LIST && myListCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(start = 14.dp, bottom = 12.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(R2.Accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (myListCount > 9) "9+" else "$myListCount",
+                                color = R2.OnAccent, fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = stringResource(tab.labelRes),
                     color = if (selected) R2.TextPrimary else R2.TextMuted,
-                    fontSize = 10.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 )
             }
@@ -549,8 +579,8 @@ private fun NotificationsDialog(
     val notifications = state.notifications
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 28.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 24.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.Notifications, contentDescription = null,
@@ -559,8 +589,8 @@ private fun NotificationsDialog(
                     Spacer(Modifier.width(9.dp))
                     Text(
                         stringResource(R.string.home_notifications),
-                        color = R2.TextPrimary, fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        color = R2.TextPrimary, fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                     )
                     if (state.unreadNotificationCount > 0) {
                         Text(

@@ -101,19 +101,19 @@ fun DownloadsScreen(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
                     Spacer(Modifier.width(12.dp))
                     Icon(
                         Icons.Filled.Download, contentDescription = null,
-                        tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
+                        tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "Downloads", color = R2.TextPrimary,
-                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                        fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -126,8 +126,8 @@ fun DownloadsScreen(
                 Spacer(Modifier.height(18.dp))
 
                 // Storage management
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Filled.Storage, contentDescription = null,
@@ -180,8 +180,8 @@ fun DownloadsScreen(
                 Spacer(Modifier.height(16.dp))
 
                 if (!canDownload) {
-                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                        Column(modifier = Modifier.padding(18.dp)) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                        Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Filled.Lock, contentDescription = null,
@@ -190,7 +190,7 @@ fun DownloadsScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     "Downloads need Premium or Ultimate",
-                                    color = R2.TextPrimary, fontSize = 15.sp,
+                                    color = R2.TextPrimary, fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -248,8 +248,8 @@ fun DownloadsScreen(
 
     if (confirmDeleteAll) {
         Dialog(onDismissRequest = { confirmDeleteAll = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete all downloads?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -287,8 +287,8 @@ fun DownloadsScreen(
     // tapped Resume on a row further down, so the button looked dead.
     errorNotice?.let { message ->
         Dialog(onDismissRequest = { errorNotice = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Downloads", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -320,8 +320,8 @@ private fun DownloadRow(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
-        cornerRadius = 22.dp
+            .padding(horizontal = 18.dp),
+        cornerRadius = 20.dp
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -331,7 +331,7 @@ private fun DownloadRow(
                 Box(modifier = Modifier.clickable(role = Role.Button) { onOpen() }) {
                     TitleArtwork(
                         item,
-                        modifier = Modifier.width(58.dp).height(82.dp),
+                        modifier = Modifier.width(50.dp).height(72.dp),
                         showTitle = false, cornerRadius = 12
                     )
                 }
@@ -339,7 +339,7 @@ private fun DownloadRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    record.titleName, color = R2.TextPrimary, fontSize = 15.sp,
+                    record.titleName, color = R2.TextPrimary, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -425,19 +425,19 @@ private fun DownloadRow(
                     DownloadStatus.COMPLETED -> GlassIconButton(
                         icon = Icons.Filled.PlayArrow,
                         contentDescription = "Play ${record.titleName} offline",
-                        filled = true, size = 44.dp, iconSize = 22.dp,
+                        filled = true, size = 42.dp, iconSize = 20.dp,
                         onClick = onPlay
                     )
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> GlassIconButton(
                         icon = Icons.Filled.Pause,
                         contentDescription = "Pause download",
-                        size = 44.dp, iconSize = 20.dp,
+                        size = 42.dp, iconSize = 20.dp,
                         onClick = { state.downloadEngine.pause(record.id) }
                     )
                     DownloadStatus.PAUSED, DownloadStatus.FAILED -> GlassIconButton(
                         icon = Icons.Filled.Download,
                         contentDescription = "Resume download",
-                        filled = true, size = 44.dp, iconSize = 20.dp,
+                        filled = true, size = 42.dp, iconSize = 20.dp,
                         onClick = {
                             val error = state.downloadEngine.resume(
                                 record.id, state.wifiOnlyDownloads
@@ -448,7 +448,7 @@ private fun DownloadRow(
                 }
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(Color(0x80000000))
                         .border(1.dp, R2.GlassBorder, CircleShape)
@@ -467,8 +467,8 @@ private fun DownloadRow(
 
     if (confirmDelete) {
         Dialog(onDismissRequest = { confirmDelete = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete this download?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold

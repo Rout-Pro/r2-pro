@@ -181,27 +181,32 @@ fun DetailsScreen(
         state = detailsListState,
         modifier = Modifier.fillMaxSize(),
         // Clear the floating dock, which overlays the bottom of Details.
-        contentPadding = PaddingValues(bottom = 120.dp)
+        contentPadding = PaddingValues(bottom = 108.dp)
     ) {
         item(key = "header") {
-            Box {
+            // Preview-style hero: full-bleed artwork, title/meta/actions
+            // overlaid on the bottom gradient.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+            ) {
                 TitleArtwork(
                     currentItem,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(4f / 3f),
+                    modifier = Modifier.fillMaxSize(),
                     showTitle = false,
                     cornerRadius = 0,
                     preferBackdrop = true
                 )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(4f / 3f)
+                        .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0x66050609), Color.Transparent, R2.Bg),
-                                startY = 0f, endY = 900f
+                                0f to Color(0x59050609),
+                                0.38f to Color.Transparent,
+                                0.72f to Color(0x80050609),
+                                1f to R2.Bg
                             )
                         )
                 )
@@ -211,126 +216,161 @@ fun DetailsScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .statusBarsPadding()
-                        .padding(16.dp)
-                        .align(Alignment.TopStart)
+                        .padding(start = 18.dp, top = 10.dp)
+                        .align(Alignment.TopStart),
+                    size = 40.dp, iconSize = 19.dp
                 )
                 if (currentItem.isEpisodic) {
                     Text(
                         text = "NEW SEASON",
-                        color = R2.TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.sp,
+                        color = R2.TextPrimary, fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
                         modifier = Modifier
                             .statusBarsPadding()
-                            .padding(16.dp)
+                            .padding(end = 18.dp, top = 16.dp)
                             .align(Alignment.TopEnd)
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0x66000000))
+                            .background(Color(0x59000000))
                             .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 18.dp)
+                ) {
+                    Text(
+                        text = ("${currentItem.type.label}  •  " +
+                            currentItem.availability.label)
+                            .uppercase(Locale.US),
+                        color = R2.TextSecondary, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        currentItem.title, color = R2.TextPrimary,
+                        fontSize = 29.sp, lineHeight = 32.sp,
+                        fontFamily = R2.DisplayFont,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Star, contentDescription = null,
+                            tint = Color(0xFFFFD479),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        MetaText(
+                            "${currentItem.rating}  •  ${currentItem.year}  •  " +
+                                "${currentItem.runtimeLabel}  •  " +
+                                currentItem.ageRating,
+                            color = R2.TextPrimary, size = 12
+                        )
+                    }
+                    if (currentItem.genres.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            currentItem.genres.distinct().joinToString("  •  ") +
+                                "  •  Source: ${currentItem.metadataSource}",
+                            color = R2.TextSecondary, fontSize = 11.5.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassIconButton(
+                            icon = Icons.Filled.PlayArrow,
+                            contentDescription = "Play",
+                            onClick = {
+                                if (currentItem.playable) {
+                                    onPlay(currentItem, resumeEpisode)
+                                } else {
+                                    playNotice = currentItem.playBlockedReason
+                                        ?: "Playback is not available for " +
+                                            "this title yet."
+                                }
+                            },
+                            size = 52.dp, iconSize = 26.dp,
+                            filled = currentItem.playable
+                        )
+                        GlassButton(
+                            text = when {
+                                !currentItem.playable -> "Unavailable"
+                                progress != null && currentItem.isEpisodic ->
+                                    "Continue  •  S1 E${progress.episodeNumber}"
+                                progress != null -> "Continue Watching"
+                                currentItem.isEpisodic -> "Play S1 E1"
+                                else -> "Watch Now"
+                            },
+                            filled = currentItem.playable,
+                            onClick = {
+                                if (currentItem.playable) {
+                                    onPlay(currentItem, resumeEpisode)
+                                } else {
+                                    playNotice = currentItem.playBlockedReason
+                                        ?: "Playback is not available for " +
+                                            "this title yet."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GlassIconButton(
+                            icon = if (inList) {
+                                Icons.Filled.Check
+                            } else Icons.Filled.Add,
+                            contentDescription = if (inList) {
+                                "In My List"
+                            } else "Add to My List",
+                            onClick = { state.toggleMyList(currentItem.id) },
+                            size = 44.dp, iconSize = 20.dp,
+                            filled = inList
+                        )
+                        GlassIconButton(
+                            icon = if (favorite) {
+                                Icons.Filled.Favorite
+                            } else Icons.Filled.FavoriteBorder,
+                            contentDescription = if (favorite) {
+                                "Favorited"
+                            } else "Favorite",
+                            onClick = { state.toggleFavorite(currentItem.id) },
+                            size = 44.dp, iconSize = 20.dp,
+                            filled = favorite
+                        )
+                    }
                 }
             }
 
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    TitleArtwork(
-                        currentItem,
-                        modifier = Modifier
-                            .width(104.dp)
-                            .aspectRatio(2f / 3f),
-                        showTitle = false
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            currentItem.title, color = R2.TextPrimary, fontSize = 26.sp,
-                            fontWeight = FontWeight.ExtraBold, lineHeight = 30.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFFFD479), modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            MetaText("${currentItem.rating}  •  ${currentItem.year}  •  ${currentItem.runtimeLabel}  •  ${currentItem.ageRating}", size = 13)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AvailabilityBadge(currentItem.availability)
-                            Spacer(Modifier.width(8.dp))
-                            MetaText("Source: ${currentItem.metadataSource}", color = R2.TextMuted, size = 11)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(currentItem.genres.distinct(), key = { it }) { genre ->
-                                Text(
-                                    genre, color = R2.TextSecondary, fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(R2.Glass)
-                                        .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-                Text(currentItem.description, color = R2.TextSecondary, fontSize = 14.sp, lineHeight = 21.sp)
-                Spacer(Modifier.height(20.dp))
-
-                // Wide continue / play button
-                GlassButton(
-                    text = when {
-                        !currentItem.playable -> currentItem.playBlockedReason ?: "Unavailable"
-                        progress != null && currentItem.isEpisodic -> "Continue Watching  •  S1 E${progress.episodeNumber}"
-                        progress != null -> "Continue Watching"
-                        currentItem.isEpisodic -> "Play S1 E1"
-                        else -> "Play Now"
-                    },
-                    icon = Icons.Filled.PlayArrow,
-                    filled = currentItem.playable,
-                    onClick = {
-                        if (currentItem.playable) {
-                            onPlay(currentItem, resumeEpisode)
-                        } else {
-                            playNotice = currentItem.playBlockedReason
-                                ?: "Playback is not available for this title yet."
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    currentItem.description, color = R2.TextSecondary,
+                    fontSize = 13.5.sp, lineHeight = 20.sp
                 )
                 if (!currentItem.playable) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     MetaText(
-                        playNotice
-                            ?: "Play activates only when a licensed video asset is connected. " +
-                                "Metadata alone never enables playback.",
+                        playNotice ?: currentItem.playBlockedReason
+                            ?: "Play activates only when a licensed video " +
+                                "asset is connected. Metadata alone never " +
+                                "enables playback.",
                         color = if (playNotice != null) {
                             Color(0xFFFFD479)
                         } else R2.TextMuted,
                         size = 12
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton(
-                        text = if (inList) "In My List" else "Add to My List",
-                        icon = if (inList) Icons.Filled.Check else Icons.Filled.Add,
-                        onClick = { state.toggleMyList(currentItem.id) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    GlassButton(
-                        text = if (favorite) "Favorited" else "Favorite",
-                        icon = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        onClick = { state.toggleFavorite(currentItem.id) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
                 // Stage 10 feedback: Like / Not Interested tune recommendations.
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassButton(
                         text = if (state.isLiked(currentItem.id)) "Liked" else "Like",
                         icon = Icons.Filled.ThumbUp,
@@ -366,15 +406,15 @@ fun DetailsScreen(
                 )
                 if (showReport) {
                     androidx.compose.ui.window.Dialog(onDismissRequest = { showReport = false }) {
-                        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier
                                     .verticalScroll(rememberScrollState())
-                                    .padding(20.dp)
+                                    .padding(18.dp)
                             ) {
                                 Text(
                                     "Report ${currentItem.title}", color = R2.TextPrimary,
-                                    fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 MetaText("Reports go to the admin moderation queue on this device.")
@@ -408,7 +448,7 @@ fun DetailsScreen(
                 // Stage 12 download + Stage 11 collection actions.
                 var downloadNotice by remember(currentItem.id) { mutableStateOf<String?>(null) }
                 val download = state.downloadEngine.recordFor(currentItem.id, resumeEpisode)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassButton(
                         text = when (download?.status) {
                             DownloadStatus.COMPLETED -> "Downloaded"
@@ -459,17 +499,17 @@ fun DetailsScreen(
                             onDismissRequest = { showCollections = false }
                         ) {
                             GlassCard(
-                                cornerRadius = 26.dp, strong = true,
+                                cornerRadius = 20.dp, strong = true,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .verticalScroll(rememberScrollState())
-                                        .padding(20.dp)
+                                        .padding(18.dp)
                                 ) {
                                     Text(
                                         "Add to Collection", color = R2.TextPrimary,
-                                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     MetaText(
@@ -531,15 +571,15 @@ fun DetailsScreen(
                 }
 
                 // Stage 13 trailer slot: structure only, no fake trailers.
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
                     stringResource(R.string.details_trailer),
-                    color = R2.TextPrimary, fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    color = R2.TextPrimary, fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                Spacer(Modifier.height(10.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         if (currentItem.trailerUrl != null) {
                             MetaText(
                                 "Licensed trailer attached. Trailer playback " +
@@ -555,20 +595,20 @@ fun DetailsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(28.dp))
-                Text("Cast", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Text("Cast", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(
                         currentItem.cast,
                         key = { index, name -> "$index-$name" }
                     ) { _, name ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(72.dp)
+                            modifier = Modifier.width(64.dp)
                         ) {
-                            GlassAvatar(name, size = 60.dp)
-                            Spacer(Modifier.height(7.dp))
+                            GlassAvatar(name, size = 52.dp)
+                            Spacer(Modifier.height(6.dp))
                             Text(
                                 name, color = R2.TextSecondary, fontSize = 11.sp,
                                 textAlign = TextAlign.Center, maxLines = 2,
@@ -577,15 +617,15 @@ fun DetailsScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
         if (currentItem.isEpisodic) {
             item(key = "episodes-header") {
-                Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    Text("Episodes", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(12.dp))
+                Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    Text("Episodes", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
                     if (currentItem.seasons > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items((1..currentItem.seasons).toList(), key = { it }) { s ->
@@ -617,8 +657,8 @@ fun DetailsScreen(
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 5.dp),
-                    cornerRadius = 20.dp,
+                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                    cornerRadius = 18.dp,
                     onClick = {
                         if (currentItem.playable) {
                             onPlay(currentItem, episode.number)
@@ -629,7 +669,7 @@ fun DetailsScreen(
                     }
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -644,29 +684,37 @@ fun DetailsScreen(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(34.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .background(Color(0x59000000))
                                     .border(1.dp, R2.GlassBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
-                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "S${episode.season} E${episode.number} • ${episode.title}",
-                                color = R2.TextPrimary, fontSize = 14.sp,
+                                color = R2.TextPrimary, fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
-                            MetaText(
-                                "${episode.durationMin} min  •  Audio: ${episode.audioLanguages.joinToString(", ")}"
+                            Text(
+                                "${episode.durationMin} min  •  Audio: " +
+                                    episode.audioLanguages.joinToString(", "),
+                                color = R2.TextSecondary, fontSize = 11.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(2.dp))
-                            MetaText("Subtitles: ${episode.subtitles.joinToString(", ")}", color = R2.TextMuted)
+                            Text(
+                                "Subtitles: " +
+                                    episode.subtitles.joinToString(", "),
+                                color = R2.TextMuted, fontSize = 11.5.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
                             if (epProgress != null) {
                                 Spacer(Modifier.height(8.dp))
                                 Box(
@@ -689,22 +737,22 @@ fun DetailsScreen(
                     }
                 }
             }
-            item(key = "episodes-end") { Spacer(Modifier.height(22.dp)) }
+            item(key = "episodes-end") { Spacer(Modifier.height(18.dp)) }
         }
 
         item(key = "reviews") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 ReviewsSection(currentItem, state)
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
         item(key = "more-details") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-                Text("More Details", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(12.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+                Text("More Details", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         DetailRow("Type", currentItem.type.label)
                         DetailRow("Availability", currentItem.availability.label)
                         DetailRow("Metadata Source", currentItem.metadataSource)
@@ -725,7 +773,7 @@ fun DetailsScreen(
                         DetailRow("Genres", currentItem.genres.joinToString(", "), last = true)
                     }
                 }
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(18.dp))
             }
             PosterRail(stringResource(R.string.details_similar), similarTitles, onOpen)
         }
@@ -735,10 +783,10 @@ fun DetailsScreen(
 @Composable
 private fun DetailRow(label: String, value: String, last: Boolean = false) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = R2.TextMuted, fontSize = 13.sp, modifier = Modifier.width(150.dp))
-        Text(value, color = R2.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = R2.TextMuted, fontSize = 12.5.sp, modifier = Modifier.width(132.dp))
+        Text(value, color = R2.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
     }
-    if (!last) Spacer(Modifier.height(10.dp))
+    if (!last) Spacer(Modifier.height(8.dp))
 }
 
 // ---------------------------------------------------------------------------
@@ -1218,27 +1266,27 @@ fun PlayerScreen(
         if (buffering && errorMessage == null) {
             CircularProgressIndicator(
                 color = Color.White,
-                modifier = Modifier.align(Alignment.Center).size(52.dp)
+                modifier = Modifier.align(Alignment.Center).size(44.dp)
             )
         }
 
         if (errorMessage != null && !inPip) {
             GlassCard(
-                cornerRadius = 26.dp, strong = true,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 28.dp)
+                cornerRadius = 20.dp, strong = true,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         "Playback unavailable", color = Color.White,
-                        fontSize = 17.sp, fontWeight = FontWeight.Bold
+                        fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         errorMessage ?: "", color = R2.TextSecondary,
-                        fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center
+                        fontSize = 12.5.sp, lineHeight = 18.sp, textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1276,7 +1324,7 @@ fun PlayerScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = if (controlsVisible) 150.dp else 40.dp)
+                    .padding(end = 18.dp, bottom = if (controlsVisible) 136.dp else 32.dp)
             )
         }
 
@@ -1289,23 +1337,23 @@ fun PlayerScreen(
                         Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = {
                     saveProgressNow()
                     onBack()
-                })
-                Spacer(Modifier.width(12.dp))
+                }, size = 40.dp, iconSize = 19.dp)
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        item.title, color = Color.White, fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        item.title, color = Color.White, fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     if (episodeItem != null) {
                         Text(
                             "S${episodeItem.season} E${episodeItem.number} • ${episodeItem.title}",
-                            color = R2.TextSecondary, fontSize = 12.sp,
+                            color = R2.TextSecondary, fontSize = 11.5.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1320,20 +1368,20 @@ fun PlayerScreen(
                         poke()
                         PlayerSession.enterPip?.invoke()
                     },
-                    size = 42.dp, iconSize = 20.dp
+                    size = 40.dp, iconSize = 19.dp
                 )
             }
 
             Row(
                 modifier = Modifier.align(Alignment.Center),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(22.dp)
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 if (hasPrev) {
                     GlassIconButton(
                         Icons.Filled.SkipPrevious, "Previous episode",
                         onClick = { poke(); prevEpisode?.let { goEpisode(it) } },
-                        size = 48.dp, iconSize = 26.dp
+                        size = 44.dp, iconSize = 24.dp
                     )
                 }
                 GlassIconButton(
@@ -1342,7 +1390,7 @@ fun PlayerScreen(
                         poke()
                         player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
                     },
-                    size = 54.dp, iconSize = 28.dp
+                    size = 48.dp, iconSize = 24.dp
                 )
                 GlassIconButton(
                     if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -1351,7 +1399,7 @@ fun PlayerScreen(
                         poke()
                         if (isPlaying) player.pause() else player.play()
                     },
-                    size = 72.dp, iconSize = 38.dp, filled = true
+                    size = 64.dp, iconSize = 32.dp, filled = true
                 )
                 GlassIconButton(
                     Icons.Filled.Forward10, "Forward 10 seconds",
@@ -1363,13 +1411,13 @@ fun PlayerScreen(
                             else target
                         )
                     },
-                    size = 54.dp, iconSize = 28.dp
+                    size = 48.dp, iconSize = 24.dp
                 )
                 if (hasNext) {
                     GlassIconButton(
                         Icons.Filled.SkipNext, "Next episode",
                         onClick = { poke(); nextEpisode?.let { goEpisode(it) } },
-                        size = 48.dp, iconSize = 26.dp
+                        size = 44.dp, iconSize = 24.dp
                     )
                 }
             }
@@ -1381,7 +1429,7 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 val fraction = when {
                     scrubbing -> scrubFraction
@@ -1523,7 +1571,7 @@ fun PlayerScreen(
                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             }
                         },
-                        size = 42.dp, iconSize = 20.dp
+                        size = 40.dp, iconSize = 19.dp
                     )
                 }
                 Spacer(Modifier.height(4.dp))
@@ -1578,10 +1626,10 @@ private fun PlayerMenuButton(
                 .background(R2.Glass)
                 .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
                 .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
             Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
@@ -1600,6 +1648,7 @@ private fun PlayerMenuButton(
                                 option == selected -> Color.White
                                 else -> R2.TextSecondary
                             },
+                            fontSize = 13.sp,
                             fontWeight = if (option == selected) FontWeight.Bold else FontWeight.Normal
                         )
                     },

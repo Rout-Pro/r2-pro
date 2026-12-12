@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -129,7 +130,7 @@ fun AskR2Sheet(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         GlassCard(
-            cornerRadius = 30.dp, strong = true,
+            cornerRadius = 20.dp, strong = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -137,12 +138,12 @@ fun AskR2Sheet(
             Column(
                 modifier = Modifier
                     .imePadding()
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(R2.GlassStrong)
                             .border(1.dp, R2.GlassBorder, CircleShape),
@@ -150,20 +151,20 @@ fun AskR2Sheet(
                     ) {
                         Icon(
                             Icons.Filled.AutoAwesome, contentDescription = null,
-                            tint = R2.TextPrimary, modifier = Modifier.size(21.dp)
+                            tint = R2.TextPrimary, modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(Modifier.width(11.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Ask R2", color = R2.TextPrimary,
-                            fontSize = 18.sp, fontWeight = FontWeight.Bold
+                            fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         MetaText(AiDiscoveryConfig.status, color = R2.TextMuted, size = 11)
                     }
                     GlassIconButton(
                         Icons.Filled.Close, "Close", onClick = onDismiss,
-                        size = 36.dp, iconSize = 18.dp
+                        size = 40.dp, iconSize = 18.dp
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -172,7 +173,7 @@ fun AskR2Sheet(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 380.dp),
+                        .heightIn(min = 160.dp, max = 340.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(messages, key = { index, _ -> index }) { _, message ->
@@ -222,7 +223,7 @@ fun AskR2Sheet(
                                                 onDismiss()
                                                 onOpen(item)
                                             },
-                                            width = 104
+                                            width = 92
                                         )
                                     }
                                 }
@@ -255,7 +256,7 @@ fun AskR2Sheet(
                             .clip(RoundedCornerShape(50))
                             .background(R2.Glass)
                             .border(1.dp, R2.GlassBorder, RoundedCornerShape(50))
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
@@ -286,7 +287,7 @@ fun AskR2Sheet(
                         icon = Icons.Filled.Send,
                         contentDescription = "Send",
                         onClick = { send(input) },
-                        size = 48.dp, iconSize = 21.dp, filled = true
+                        size = 44.dp, iconSize = 20.dp, filled = true
                     )
                 }
             }
@@ -306,18 +307,18 @@ fun CardActionSheet(
     onOpen: (TitleItem) -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 28.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TitleArtwork(
                         item,
                         modifier = Modifier
-                            .width(52.dp)
-                            .height(74.dp),
+                            .width(46.dp)
+                            .height(66.dp),
                         showTitle = false,
                         cornerRadius = 12
                     )
@@ -335,7 +336,7 @@ fun CardActionSheet(
                     }
                     GlassIconButton(
                         Icons.Filled.Close, "Close", onClick = onDismiss,
-                        size = 36.dp, iconSize = 18.dp
+                        size = 40.dp, iconSize = 18.dp
                     )
                 }
                 Spacer(Modifier.height(18.dp))
@@ -414,7 +415,7 @@ private fun ActionRow(
             .clip(RoundedCornerShape(16.dp))
             .background(if (active) R2.GlassStrong else Color.Transparent)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(

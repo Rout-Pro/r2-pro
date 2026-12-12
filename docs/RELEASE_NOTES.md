@@ -1,5 +1,42 @@
 # R2 PRO — Release Notes
 
+## v2.1.0 (versionCode 7) — Preview-style UI redesign
+
+Owner installed v2.0.1 and rejected the app UI vs the approved HTML
+preview ("pura bekar hai, preview ke tarah hi chahiye, over size nahi
+hona chahiye"). This release rebuilds the look to match the preview;
+no features removed, no logic changes, NOT CONFIGURED labels unchanged.
+
+- **Home** rebuilt like the preview: whole screen inside one big rounded
+  glass panel; serif "R2 PRO" wordmark + "YOUR CINEMA · YOUR WORLD"
+  tagline, bell + avatar circles; "Good evening, {name}" greeting with
+  subtitle; segmented Episodes | Seasons | Movies pill tabs that filter
+  hero + rails; hero card is now full-bleed cinematic artwork with all
+  text overlaid on the image (eyebrow + rating, serif title, episode
+  meta line, 2-line description, round glass play button, "More Info"
+  pill, page dots on the right); Continue Watching with "N IN PROGRESS".
+- **Bundled artwork**: 7 WebP images in res/drawable-nodpi (preview hero,
+  preview city, preview wide, orbit, tide, crown, heist) mapped to all
+  24 catalog titles by theme, crop alignment varied by seed so reused
+  images differ. Procedural art remains only as fallback for
+  admin-added/imported titles and as the instant placeholder.
+- **Dock**: 4 items (Home, Explore, My List with count badge, Profile),
+  floating glass pill, selected item filled. Search moved inside
+  Explore (search pill at top opens the full Search screen).
+- **Details**: full-bleed 420dp hero artwork with overlay text, serif
+  title, round play + pill actions, compact episode rows.
+- **Global sizing pass** on every screen (Explore, Search, My List,
+  Profile, Community, Downloads, Admin, Membership, Profiles, SignIn,
+  Ask R2, player controls): headings 17-23sp serif display, body
+  13-14sp, meta 11-12sp, buttons 44-48dp, chips 40dp, cards radius
+  18-20dp, page padding 18dp, poster cards 116dp wide. Nothing oversized.
+- New strings (en + hi): home_subtitle, home_tab_episodes/seasons/movies,
+  home_in_progress.
+
+NOT TESTED: on-device visual check (hero proportions, serif look, dock
+badge, panel scrolling) — owner device QA decides. CI compile + 43 unit
+tests to be confirmed by parent build.
+
 ## v2.0.1 (versionCode 6) — Heavy recheck pass (bug/glitch/smoothness)
 
 Full line-by-line audit of all 19 main Kotlin files after v2.0.0, at the

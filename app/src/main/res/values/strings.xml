@@ -27,6 +27,11 @@
     <string name="home_more_info">More Info</string>
     <string name="home_see_all">See all</string>
     <string name="home_notifications">Notifications</string>
+    <string name="home_subtitle">Pick up right where the story left you.</string>
+    <string name="home_tab_episodes">Episodes</string>
+    <string name="home_tab_seasons">Seasons</string>
+    <string name="home_tab_movies">Movies</string>
+    <string name="home_in_progress">%1$d IN PROGRESS</string>
 
     <!-- Explore / Search -->
     <string name="explore_title">Explore</string>

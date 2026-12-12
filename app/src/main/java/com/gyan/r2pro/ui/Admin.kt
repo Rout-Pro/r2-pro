@@ -111,20 +111,20 @@ fun AdminScreen(
         Column(
             modifier = Modifier
                 .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
                 Spacer(Modifier.width(12.dp))
                 Icon(
                     Icons.Filled.AdminPanelSettings, contentDescription = null,
-                    tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
+                    tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "Admin Panel", color = R2.TextPrimary,
-                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                        fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     MetaText(
                         "${state.adminRole.label} • Local preview mode",
@@ -197,7 +197,7 @@ fun AdminScreen(
                     AdminTab.CONTROL -> AdminControlCenter(state)
                     AdminTab.TITLES -> Unit // handled above
                 }
-                Spacer(Modifier.height(120.dp))
+                Spacer(Modifier.height(96.dp))
             }
         }
     }
@@ -207,7 +207,7 @@ fun AdminScreen(
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
     GlassCard(modifier = modifier, cornerRadius = 20.dp) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(value, color = R2.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text(value, color = R2.TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             MetaText(label, color = R2.TextMuted, size = 11)
         }
@@ -230,7 +230,7 @@ private fun AdminOverview(state: AppState) {
     val availabilityCounts = remember(titles) {
         Availability.values().associateWith { a -> titles.count { it.availability == a } }
     }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         MetaText("Local platform stats — real numbers from this device only.", size = 12)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -262,11 +262,11 @@ private fun AdminOverview(state: AppState) {
                 state.progress.size.toString(), Modifier.weight(1f)
             )
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         Text("Availability breakdown", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Availability.values().forEach { availability ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AvailabilityBadge(availability)
@@ -337,7 +337,7 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            item.title, color = R2.TextPrimary, fontSize = 15.sp,
+                            item.title, color = R2.TextPrimary, fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -357,7 +357,7 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
                                     icon = if (item.featured) Icons.Filled.Star else Icons.Filled.StarBorder,
                                     contentDescription = "Toggle featured ${item.title}",
                                     onClick = { state.setFeatured(item.id, !item.featured) },
-                                    size = 38.dp, iconSize = 19.dp, filled = item.featured
+                                    size = 40.dp, iconSize = 19.dp, filled = item.featured
                                 )
                                 Spacer(Modifier.width(6.dp))
                             }
@@ -365,14 +365,14 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
                                 icon = Icons.Filled.Edit,
                                 contentDescription = "Edit ${item.title}",
                                 onClick = { editing = item },
-                                size = 38.dp, iconSize = 19.dp
+                                size = 40.dp, iconSize = 19.dp
                             )
                             Spacer(Modifier.width(6.dp))
                             GlassIconButton(
                                 icon = Icons.Filled.Delete,
                                 contentDescription = "Delete ${item.title}",
                                 onClick = { deleteTarget = item },
-                                size = 38.dp, iconSize = 19.dp
+                                size = 40.dp, iconSize = 19.dp
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -426,8 +426,8 @@ private fun AdminTitles(state: AppState, onOpen: (TitleItem) -> Unit) {
 
     deleteTarget?.let { target ->
         Dialog(onDismissRequest = { deleteTarget = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete ${target.title}?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -466,7 +466,7 @@ private fun AdminGenres(state: AppState) {
     val genreCounts = remember(state.catalogTitles) {
         state.catalogTitles.flatMap { it.genres }.groupingBy { it }.eachCount()
     }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             GlassTextField(newGenre, { newGenre = it.take(40) }, "New genre", Modifier.weight(1f))
             Spacer(Modifier.width(10.dp))
@@ -500,7 +500,7 @@ private fun AdminGenres(state: AppState) {
                         icon = Icons.Filled.Delete,
                         contentDescription = "Remove genre $genre",
                         onClick = { removeTarget = genre },
-                        size = 38.dp, iconSize = 19.dp
+                        size = 40.dp, iconSize = 19.dp
                     )
                 }
             }
@@ -509,8 +509,8 @@ private fun AdminGenres(state: AppState) {
     }
     removeTarget?.let { genre ->
         Dialog(onDismissRequest = { removeTarget = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Remove genre \"$genre\"?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -572,14 +572,14 @@ private fun AdminHome(state: AppState) {
                     GlassIconButton(
                         Icons.Filled.ArrowUpward, "Move ${section.label} up",
                         onClick = { state.moveHomeSection(section, true) },
-                        size = 36.dp, iconSize = 18.dp,
+                        size = 40.dp, iconSize = 18.dp,
                         enabled = index > 0
                     )
                     Spacer(Modifier.width(6.dp))
                     GlassIconButton(
                         Icons.Filled.ArrowDownward, "Move ${section.label} down",
                         onClick = { state.moveHomeSection(section, false) },
-                        size = 36.dp, iconSize = 18.dp,
+                        size = 40.dp, iconSize = 18.dp,
                         enabled = index < state.homeSectionOrder.lastIndex
                     )
                     Spacer(Modifier.width(8.dp))
@@ -634,7 +634,7 @@ private fun AdminHome(state: AppState) {
 @Composable
 private fun AdminReports(state: AppState, onOpen: (TitleItem) -> Unit) {
     val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         if (state.reports.isEmpty()) {
             EmptyState(
                 "No content reports",
@@ -679,7 +679,7 @@ private fun AdminReports(state: AppState, onOpen: (TitleItem) -> Unit) {
 private fun AdminErrors(state: AppState) {
     val format = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     var confirmClear by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         if (state.playbackErrors.isEmpty()) {
             EmptyState(
                 "No playback errors recorded",
@@ -716,8 +716,8 @@ private fun AdminErrors(state: AppState) {
 
     if (confirmClear) {
         Dialog(onDismissRequest = { confirmClear = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Clear playback error log?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -767,9 +767,9 @@ private fun AdminSystem(state: AppState) {
             "${info.versionName} ($code)"
         }.getOrDefault("Unknown")
     }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text("System health (real local checks)", color = R2.TextPrimary, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(14.dp))
                 HealthRow("App version", appVersion)
@@ -802,8 +802,8 @@ private fun AdminSystem(state: AppState) {
     }
     if (confirmReset) {
         Dialog(onDismissRequest = { confirmReset = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Reset catalog?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -835,7 +835,7 @@ private fun AdminSystem(state: AppState) {
 @Composable
 private fun HealthRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = R2.TextMuted, fontSize = 13.sp, modifier = Modifier.width(150.dp))
+        Text(label, color = R2.TextMuted, fontSize = 12.sp, modifier = Modifier.width(128.dp))
         Text(value, color = R2.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
     Spacer(Modifier.height(10.dp))
@@ -871,10 +871,10 @@ private fun AdminControlCenter(state: AppState) {
         state.storageBytes() / (1024.0 * 1024.0)
     }
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Text(
             "Platform Control Center", color = R2.TextPrimary,
-            fontSize = 18.sp, fontWeight = FontWeight.Bold
+            fontSize = 17.sp, fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(4.dp))
         MetaText(
@@ -884,8 +884,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Real local metrics
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Local metrics", color = R2.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -921,8 +921,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Integration status — truthful CONFIGURED / NOT CONFIGURED
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Integrations", color = R2.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -958,8 +958,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Global config
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Global config", color = R2.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -969,7 +969,7 @@ private fun AdminControlCenter(state: AppState) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Maintenance banner", color = R2.TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.Medium
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium
                         )
                         MetaText("Shown on Home when on.", size = 12)
                     }
@@ -1019,7 +1019,7 @@ private fun AdminControlCenter(state: AppState) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Featured rotation", color = R2.TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.Medium
+                            fontSize = 14.sp, fontWeight = FontWeight.Medium
                         )
                         MetaText(
                             "Auto-rotate the Home hero every 7 seconds.",
@@ -1043,8 +1043,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Automation jobs (real local jobs, manually runnable)
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Automation jobs", color = R2.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -1097,8 +1097,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Backup / restore
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Backup & restore", color = R2.TextPrimary,
                     fontWeight = FontWeight.Bold
@@ -1147,8 +1147,8 @@ private fun AdminControlCenter(state: AppState) {
         Spacer(Modifier.height(16.dp))
 
         // Audit log
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Audit log", color = R2.TextPrimary,
@@ -1190,8 +1190,8 @@ private fun AdminControlCenter(state: AppState) {
 
     if (confirmClearAudit) {
         Dialog(onDismissRequest = { confirmClearAudit = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Clear audit log?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -1225,13 +1225,13 @@ private fun AdminControlCenter(state: AppState) {
         var confirming by remember { mutableStateOf(false) }
         Dialog(onDismissRequest = { showImport = false }) {
             GlassCard(
-                cornerRadius = 26.dp, strong = true,
+                cornerRadius = 20.dp, strong = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
-                        .padding(20.dp)
+                        .padding(16.dp)
                 ) {
                     Text(
                         "Import Backup", color = R2.TextPrimary,
@@ -1348,21 +1348,21 @@ private fun TitleEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         GlassCard(
-            cornerRadius = 28.dp, strong = true,
+            cornerRadius = 20.dp, strong = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
         ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (existing == null) "Add Title" else "Edit Title",
-                        color = R2.TextPrimary, fontSize = 19.sp,
+                        color = R2.TextPrimary, fontSize = 17.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
                     )
-                    GlassIconButton(Icons.Filled.Close, "Close", onClick = onDismiss, size = 38.dp, iconSize = 19.dp)
+                    GlassIconButton(Icons.Filled.Close, "Close", onClick = onDismiss, size = 40.dp, iconSize = 19.dp)
                 }
                 Spacer(Modifier.height(16.dp))
 
@@ -1657,7 +1657,7 @@ private fun EpisodeEditorRow(
                 GlassIconButton(
                     Icons.Filled.Delete, "Delete episode ${episode.number}",
                     onClick = onDelete,
-                    size = 36.dp, iconSize = 18.dp
+                    size = 40.dp, iconSize = 18.dp
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -1743,7 +1743,7 @@ private fun AdminPlans(state: AppState) {
     var promoMax by remember { mutableStateOf("100") }
     var deletePromoTarget by remember { mutableStateOf<String?>(null) }
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         MetaText(
             "Plan prices and promo codes save on this device and apply to the " +
                 "Membership screen immediately. Razorpay: ${PaymentsConfig.status} — " +
@@ -1765,7 +1765,7 @@ private fun AdminPlans(state: AppState) {
                     (state.planPriceOverrides[plan.id.name] ?: plan.defaultPriceInr).toString()
                 )
             }
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -1832,7 +1832,7 @@ private fun AdminPlans(state: AppState) {
         Spacer(Modifier.height(10.dp))
         Text("Promo Codes", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
                 GlassTextField(
                     value = promoCode,
@@ -1958,7 +1958,7 @@ private fun AdminPlans(state: AppState) {
                         GlassIconButton(
                             Icons.Filled.Delete, "Delete ${promo.code}",
                             onClick = { deletePromoTarget = promo.code },
-                            size = 38.dp, iconSize = 18.dp
+                            size = 40.dp, iconSize = 18.dp
                         )
                     }
                 }
@@ -2013,8 +2013,8 @@ private fun AdminPlans(state: AppState) {
 
     deletePromoTarget?.let { code ->
         Dialog(onDismissRequest = { deletePromoTarget = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete promo code $code?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -2056,7 +2056,7 @@ private fun AdminQuality(state: AppState, onOpen: (TitleItem) -> Unit) {
     val pending = issues.filter { state.suggestionStates[it.suggestionId] == null }
     val reviewed = issues.filter { state.suggestionStates[it.suggestionId] != null }
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         MetaText(
             "Automated checks over the real catalog. Suggestions need human " +
                 "review before anything changes — approving only marks the " +
@@ -2085,7 +2085,7 @@ private fun AdminQuality(state: AppState, onOpen: (TitleItem) -> Unit) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         issue.titleName, color = R2.TextPrimary,
-                        fontSize = 15.sp, fontWeight = FontWeight.Bold
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
                     MetaText(issue.issue, size = 13)

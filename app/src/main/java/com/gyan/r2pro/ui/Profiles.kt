@@ -117,26 +117,26 @@ fun ProfilePickerScreen(state: AppState, onPicked: () -> Unit) {
             // Scrollable: with many profiles the lower rows were cut off
             // and unreachable on shorter screens.
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 30.dp),
+            .padding(horizontal = 18.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            "R2 PRO", color = R2.TextPrimary, fontSize = 22.sp,
-            fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp
+            "R2 PRO", color = R2.TextPrimary, fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, letterSpacing = 3.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(18.dp))
         Text(
             "Who is watching?", color = R2.TextPrimary,
-            fontSize = 26.sp, fontWeight = FontWeight.ExtraBold
+            fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
         MetaText("Each profile keeps its own list, history and recommendations.")
-        Spacer(Modifier.height(34.dp))
+        Spacer(Modifier.height(24.dp))
         if (state.profiles.isEmpty()) {
             MetaText("No profiles found on this device. Restart the app to restore the default profile.")
         }
         state.profiles.chunked(3).forEach { rowProfiles ->
-            Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 rowProfiles.forEach { profile ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,7 +164,7 @@ fun ProfilePickerScreen(state: AppState, onPicked: () -> Unit) {
                             .padding(10.dp)
                     ) {
                         Box {
-                            GlassAvatar(profile.name, size = 78.dp, seed = profile.avatarSeed)
+                            GlassAvatar(profile.name, size = 64.dp, seed = profile.avatarSeed)
                             if (profile.isChild) {
                                 Box(
                                     modifier = Modifier
@@ -185,14 +185,14 @@ fun ProfilePickerScreen(state: AppState, onPicked: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         Text(
                             profile.name, color = R2.TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         MetaText(profile.ageCapLabel, color = R2.TextMuted, size = 11)
                     }
                 }
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(18.dp))
         }
     }
     pinGateTarget?.let { target ->
@@ -229,19 +229,19 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
                     Spacer(Modifier.width(12.dp))
                     Icon(
                         Icons.Filled.SwitchAccount, contentDescription = null,
-                        tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
+                        tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "Profiles", color = R2.TextPrimary,
-                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                        fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -265,8 +265,8 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                cornerRadius = 24.dp,
+                    .padding(horizontal = 18.dp),
+                cornerRadius = 20.dp,
                 strong = isActive
             ) {
                 Row(
@@ -274,7 +274,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box {
-                        GlassAvatar(profile.name, size = 54.dp, seed = profile.avatarSeed)
+                        GlassAvatar(profile.name, size = 48.dp, seed = profile.avatarSeed)
                         if (profile.isChild) {
                             Box(
                                 modifier = Modifier
@@ -327,7 +327,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
                     GlassIconButton(
                         icon = Icons.Filled.Edit,
                         contentDescription = "Edit ${profile.name}",
-                        size = 38.dp, iconSize = 18.dp,
+                        size = 40.dp, iconSize = 18.dp,
                         onClick = { gated { editing = profile } }
                     )
                     if (state.profiles.size > 1 && !isActive) {
@@ -335,7 +335,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
                         GlassIconButton(
                             icon = Icons.Filled.Delete,
                             contentDescription = "Delete ${profile.name}",
-                            size = 38.dp, iconSize = 18.dp,
+                            size = 40.dp, iconSize = 18.dp,
                             onClick = {
                                 // Confirm first: deletion used to be
                                 // instant and irreversible on one tap.
@@ -349,7 +349,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
         }
 
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 GlassButton(
                     text = "Add Profile", icon = Icons.Filled.Add, filled = true,
                     onClick = { gated { creating = true } },
@@ -364,7 +364,7 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
                     // (or on) without the PIN.
                     gated { state.updateProfilePickerOnLaunch(enabled) }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
             }
         }
 
@@ -400,8 +400,8 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
     }
     deleteTarget?.let { target ->
         Dialog(onDismissRequest = { deleteTarget = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete ${target.name}?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -437,8 +437,8 @@ fun ProfilesScreen(state: AppState, onBack: () -> Unit, onMembership: () -> Unit
     }
     errorNotice?.let { message ->
         Dialog(onDismissRequest = { errorNotice = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Profiles", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -471,15 +471,15 @@ private fun ProfileEditorDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 Text(
                     if (existing == null) "Add Profile" else "Edit Profile",
-                    color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -608,21 +608,21 @@ private fun PinGateDialog(
         }
     }
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(22.dp),
+                    .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
                     Icons.Filled.Lock, contentDescription = null,
-                    tint = R2.TextPrimary, modifier = Modifier.size(28.dp)
+                    tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Parental PIN", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
                 MetaText("Enter the parental PIN to continue.")
@@ -672,7 +672,7 @@ private fun ParentalCard(state: AppState, onNotice: (String) -> Unit) {
     var showSetPin by remember { mutableStateOf(false) }
     var showClearPin by remember { mutableStateOf(false) }
     var blockedNotice by remember { mutableStateOf<String?>(null) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Filled.Shield, contentDescription = null,
@@ -681,7 +681,7 @@ private fun ParentalCard(state: AppState, onNotice: (String) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(
                 "Parental Controls", color = R2.TextPrimary,
-                fontSize = 18.sp, fontWeight = FontWeight.Bold
+                fontSize = 17.sp, fontWeight = FontWeight.Bold
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -693,8 +693,8 @@ private fun ParentalCard(state: AppState, onNotice: (String) -> Unit) {
             size = 12
         )
         Spacer(Modifier.height(12.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.Lock, contentDescription = null,
@@ -704,7 +704,7 @@ private fun ParentalCard(state: AppState, onNotice: (String) -> Unit) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Parental PIN", color = R2.TextPrimary,
-                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                         )
                         MetaText(
                             if (state.hasParentalPin) "PIN is set" else "No PIN set",
@@ -750,12 +750,12 @@ private fun ParentalCard(state: AppState, onNotice: (String) -> Unit) {
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
     }
     blockedNotice?.let { message ->
         Dialog(onDismissRequest = { blockedNotice = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Parental Controls", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -791,11 +791,11 @@ private fun SetPinDialog(
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     if (state.hasParentalPin) "Change Parental PIN" else "Set Parental PIN",
-                    color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(14.dp))
                 if (state.hasParentalPin) {
@@ -865,11 +865,11 @@ private fun ClearPinDialog(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Remove Parental PIN", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(14.dp))
                 GlassTextField(
@@ -915,7 +915,7 @@ private fun ClearPinDialog(
 
 @Composable
 private fun DevicesCard(state: AppState) {
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Filled.Devices, contentDescription = null,
@@ -924,12 +924,12 @@ private fun DevicesCard(state: AppState) {
             Spacer(Modifier.width(8.dp))
             Text(
                 "Devices", color = R2.TextPrimary,
-                fontSize = 18.sp, fontWeight = FontWeight.Bold
+                fontSize = 17.sp, fontWeight = FontWeight.Bold
             )
         }
         Spacer(Modifier.height(12.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.PhoneAndroid, contentDescription = null,
@@ -939,7 +939,7 @@ private fun DevicesCard(state: AppState) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-                            color = R2.TextPrimary, fontSize = 15.sp,
+                            color = R2.TextPrimary, fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )

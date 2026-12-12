@@ -129,19 +129,19 @@ fun CommunityScreen(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
                     Spacer(Modifier.width(12.dp))
                     Icon(
                         Icons.Filled.Groups, contentDescription = null,
-                        tint = R2.TextPrimary, modifier = Modifier.size(24.dp)
+                        tint = R2.TextPrimary, modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "Community", color = R2.TextPrimary,
-                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold
+                        fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -160,7 +160,7 @@ fun CommunityScreen(
         // Each collection is its own lazy item (with its poster LazyRow);
         // previously all collections composed at once inside one item.
         items(state.collections, key = { it.id }) { collection ->
-            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                 CollectionRow(state, collection, onOpen)
                 Spacer(Modifier.height(14.dp))
             }
@@ -182,16 +182,16 @@ fun CommunityScreen(
 @Composable
 private fun SocialProfileCard(state: AppState) {
     var editing by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 26.dp, strong = true) {
-            Column(modifier = Modifier.padding(20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, strong = true) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    GlassAvatar(state.activeProfile.name, size = 60.dp, seed = state.avatarSeed)
+                    GlassAvatar(state.activeProfile.name, size = 56.dp, seed = state.avatarSeed)
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             state.activeProfile.name, color = R2.TextPrimary,
-                            fontSize = 19.sp, fontWeight = FontWeight.Bold
+                            fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         MetaText("@${state.username} • ${state.profileVisibility} profile", size = 13)
                         if (state.bio.isNotBlank()) {
@@ -223,7 +223,7 @@ private fun SocialProfileCard(state: AppState) {
                 )
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
     }
     if (editing) {
         EditSocialProfileDialog(state) { editing = false }
@@ -241,15 +241,15 @@ private fun EditSocialProfileDialog(state: AppState, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(16.dp)
             ) {
                 Text(
                     "Social Profile", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,8 +353,8 @@ private fun FriendsCard(state: AppState) {
     var newFriend by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var confirmAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Text("Friends", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+        Text("Friends", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         MetaText(
             "Requests are stored on this device and will sync when the backend " +
@@ -363,8 +363,8 @@ private fun FriendsCard(state: AppState) {
             size = 12
         )
         Spacer(Modifier.height(12.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
                         GlassTextField(newFriend, { newFriend = it.take(25) }, "Friend username")
@@ -399,7 +399,7 @@ private fun FriendsCard(state: AppState) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "@${friend.username}", color = R2.TextPrimary,
-                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                             )
                             MetaText(
                                 when (friend.status) {
@@ -420,7 +420,7 @@ private fun FriendsCard(state: AppState) {
                             GlassIconButton(
                                 icon = Icons.Filled.Block,
                                 contentDescription = "Block ${friend.username}",
-                                size = 38.dp, iconSize = 18.dp,
+                                size = 40.dp, iconSize = 18.dp,
                                 onClick = {
                                     confirmAction = "Block @${friend.username}? " +
                                         "They will be marked blocked on this device." to
@@ -431,7 +431,7 @@ private fun FriendsCard(state: AppState) {
                             GlassIconButton(
                                 icon = Icons.Filled.Close,
                                 contentDescription = "Remove ${friend.username}",
-                                size = 38.dp, iconSize = 18.dp,
+                                size = 40.dp, iconSize = 18.dp,
                                 onClick = {
                                     confirmAction = "Remove @${friend.username} " +
                                         "from your friends list?" to
@@ -443,12 +443,12 @@ private fun FriendsCard(state: AppState) {
                 }
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
     }
     confirmAction?.let { (message, action) ->
         Dialog(onDismissRequest = { confirmAction = null }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Friends", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -485,7 +485,7 @@ private fun FriendsCard(state: AppState) {
 private fun CollectionsHeader(state: AppState) {
     var showCreate by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Filled.CollectionsBookmark, contentDescription = null,
@@ -493,7 +493,7 @@ private fun CollectionsHeader(state: AppState) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Collections", color = R2.TextPrimary, fontSize = 18.sp,
+                "Collections", color = R2.TextPrimary, fontSize = 17.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
             )
         }
@@ -540,8 +540,8 @@ internal fun CollectionRow(
     val items = remember(collection.titleIds, state.catalogTitles) {
         collection.titleIds.mapNotNull { state.findTitle(it) }
     }
-    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-        Column(modifier = Modifier.padding(18.dp)) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -558,7 +558,7 @@ internal fun CollectionRow(
                 GlassIconButton(
                     icon = Icons.Filled.Share,
                     contentDescription = "Share ${collection.name}",
-                    size = 38.dp, iconSize = 18.dp,
+                    size = 40.dp, iconSize = 18.dp,
                     onClick = {
                         if (items.isEmpty()) {
                             notice = "This collection has no titles in the " +
@@ -581,7 +581,7 @@ internal fun CollectionRow(
                 GlassIconButton(
                     icon = Icons.Filled.Delete,
                     contentDescription = "Delete ${collection.name}",
-                    size = 38.dp, iconSize = 18.dp,
+                    size = 40.dp, iconSize = 18.dp,
                     onClick = { confirmDelete = true }
                 )
             }
@@ -617,8 +617,8 @@ internal fun CollectionRow(
     }
     if (confirmDelete) {
         Dialog(onDismissRequest = { confirmDelete = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete \"${collection.name}\"?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -659,18 +659,18 @@ private fun CreateCollectionDialog(state: AppState, onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "New Collection", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(14.dp))
                 GlassTextField(name, { name = it.take(60) }, "Collection name")
                 Spacer(Modifier.height(14.dp))
                 MetaText("Pick titles", color = R2.TextMuted, size = 11)
                 Spacer(Modifier.height(8.dp))
-                LazyColumn(modifier = Modifier.height(260.dp)) {
+                LazyColumn(modifier = Modifier.height(232.dp)) {
                     items(candidates, key = { it.id }) { item ->
                         Row(
                             modifier = Modifier
@@ -740,11 +740,11 @@ private fun ImportCollectionDialog(state: AppState, onDismiss: () -> Unit) {
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Import Collection", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(8.dp))
                 MetaText("Paste an R2 PRO collection share code.")
@@ -786,8 +786,8 @@ private fun WatchPartyCard(
     var notice by remember { mutableStateOf<String?>(null) }
     val canHost = EntitlementManager.canWatchParty(state)
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Text("Watch Party", color = R2.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+        Text("Watch Party", color = R2.TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         MetaText(
             "Create a room and share the invite code. Synchronized playback " +
@@ -798,8 +798,8 @@ private fun WatchPartyCard(
         )
         Spacer(Modifier.height(12.dp))
         if (!canHost) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                Column(modifier = Modifier.padding(18.dp)) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Filled.Lock, contentDescription = null,
@@ -808,7 +808,7 @@ private fun WatchPartyCard(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "Hosting needs Premium or Ultimate",
-                            color = R2.TextPrimary, fontSize = 15.sp,
+                            color = R2.TextPrimary, fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -828,8 +828,8 @@ private fun WatchPartyCard(
             Spacer(Modifier.height(14.dp))
         }
 
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
                         GlassTextField(joinCode, { joinCode = it.uppercase(Locale.ROOT).take(12) }, "Invite code")
@@ -868,7 +868,7 @@ private fun WatchPartyCard(
             active.forEach { party ->
                 Spacer(Modifier.height(10.dp))
                 GlassCard(
-                    modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp,
+                    modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp,
                     onClick = { onOpenParty(party.id) }
                 ) {
                     Row(
@@ -878,7 +878,7 @@ private fun WatchPartyCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 party.titleName, color = R2.TextPrimary,
-                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             MetaText(
@@ -917,16 +917,16 @@ private fun CreatePartyDialog(
             .sortedByDescending { it.popularity }.take(15)
     }
     Dialog(onDismissRequest = onDismiss) {
-        GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp)) {
+        GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Create Watch Party", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(8.dp))
                 MetaText("Pick what the party will watch.")
                 Spacer(Modifier.height(14.dp))
-                LazyColumn(modifier = Modifier.height(320.dp)) {
+                LazyColumn(modifier = Modifier.height(280.dp)) {
                     items(candidates, key = { it.id }) { item ->
                         Row(
                             modifier = Modifier
@@ -942,7 +942,7 @@ private fun CreatePartyDialog(
                         ) {
                             TitleArtwork(
                                 item,
-                                modifier = Modifier.width(44.dp).height(62.dp),
+                                modifier = Modifier.width(40.dp).height(56.dp),
                                 showTitle = false, cornerRadius = 10
                             )
                             Spacer(Modifier.width(12.dp))
@@ -1003,7 +1003,7 @@ private fun WatchPartyRoom(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(Icons.Filled.ArrowBack, "Back", onClick = onBack)
@@ -1011,7 +1011,7 @@ private fun WatchPartyRoom(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Watch Party", color = R2.TextPrimary,
-                            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold
+                            fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         MetaText(
                             "${party.titleName}" +
@@ -1021,14 +1021,14 @@ private fun WatchPartyRoom(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp, strong = true) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp, strong = true) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         MetaText("INVITE CODE", color = R2.TextMuted, size = 11)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             party.inviteCode, color = R2.TextPrimary,
-                            fontSize = 30.sp, fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 6.sp
+                            fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, fontFamily = R2.DisplayFont,
+                            letterSpacing = 4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(8.dp))
                         MetaText(
@@ -1066,8 +1066,8 @@ private fun WatchPartyRoom(
                 Spacer(Modifier.height(16.dp))
 
                 // Host controls: local playback works; sync is NOT CONFIGURED.
-                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-                    Column(modifier = Modifier.padding(18.dp)) {
+                GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             "Host Controls", color = R2.TextPrimary,
                             fontSize = 16.sp, fontWeight = FontWeight.Bold
@@ -1095,10 +1095,10 @@ private fun WatchPartyRoom(
                     Spacer(Modifier.height(12.dp))
                     Text(it, color = Color(0xFFFF9E9E), fontSize = 13.sp, lineHeight = 18.sp)
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(18.dp))
                 Text(
                     "Party Chat", color = R2.TextPrimary,
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
                 MetaText(
@@ -1123,7 +1123,7 @@ private fun WatchPartyRoom(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 GlassAvatar(message.author, size = 34.dp, seed = message.author.length)
@@ -1142,7 +1142,7 @@ private fun WatchPartyRoom(
         }
 
         item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(modifier = Modifier.weight(1f)) {
                         GlassTextField(draft, { draft = it.take(500) }, "Message the party")
@@ -1167,8 +1167,8 @@ private fun WatchPartyRoom(
     }
     if (confirmEnd) {
         Dialog(onDismissRequest = { confirmEnd = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "End this Watch Party?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
@@ -1214,7 +1214,7 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
     var notice by remember(item.id, state.username) { mutableStateOf<String?>(null) }
     var confirmDeleteReview by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Filled.RateReview, contentDescription = null,
@@ -1222,7 +1222,7 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Reviews", color = R2.TextPrimary, fontSize = 18.sp,
+                "Reviews", color = R2.TextPrimary, fontSize = 17.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
             )
             if (average != null) {
@@ -1246,11 +1246,11 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
         )
         Spacer(Modifier.height(14.dp))
 
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
-            Column(modifier = Modifier.padding(18.dp)) {
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     if (mine == null) "Rate this title" else "Your review",
-                    color = R2.TextPrimary, fontSize = 15.sp,
+                    color = R2.TextPrimary, fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(10.dp))
@@ -1262,7 +1262,7 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
                             contentDescription = "Rate $value stars",
                             tint = if (value <= stars) Color(0xFFFFD479) else R2.TextMuted,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .semantics { selected = value == stars }
                                 .clickable(role = Role.Button) { stars = value }
@@ -1308,7 +1308,7 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
         }
         reviews.forEach { review ->
             Spacer(Modifier.height(14.dp))
-            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GlassAvatar(review.author, size = 36.dp, seed = review.author.length)
@@ -1339,7 +1339,7 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
                             GlassIconButton(
                                 icon = Icons.Filled.Flag,
                                 contentDescription = "Report review by ${review.author}",
-                                size = 36.dp, iconSize = 17.dp,
+                                size = 40.dp, iconSize = 17.dp,
                                 onClick = {
                                     state.reportReview(review.id)
                                     notice = "Review reported to moderation."
@@ -1368,13 +1368,13 @@ fun ReviewsSection(item: TitleItem, state: AppState) {
                 }
             }
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(20.dp))
     }
 
     if (confirmDeleteReview) {
         Dialog(onDismissRequest = { confirmDeleteReview = false }) {
-            GlassCard(cornerRadius = 26.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(22.dp)) {
+            GlassCard(cornerRadius = 20.dp, strong = true, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         "Delete your review?", color = R2.TextPrimary,
                         fontSize = 17.sp, fontWeight = FontWeight.Bold
